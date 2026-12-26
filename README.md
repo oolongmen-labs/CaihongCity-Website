@@ -47,7 +47,7 @@ npm start -- --backend http://10.0.0.5:8890
 | 路径 | 谁响应 | 说明 |
 | --- | --- | --- |
 | `/`、`/lobby` | 本服务 | `portal/lobby.html`，自动注入 `/custom.css` |
-| `/login`、`/verify` | 本服务 | `portal/login.html`、`portal/verify.html` |
+| `/login`、`/verify` | 本服务 | `portal/login.html`、`portal/verify.html`；登录页含「用游戏内登录码」表单（`/api/state` 的 `pairing.enabled` 为真时显示，提交到 `/api/pair`） |
 | `/chat`、`/chat/` | 本服务 | `chatroom/index.html`，自动注入 `/chat/custom.css`（`/chat` 301 到 `/chat/`） |
 | `/hero.jpg`、`/custom.css`、`/maps.css`、`/portal-api.js` | 本服务 | 门户静态资源 |
 | `/chat/custom.css` | 本服务 | 聊天室样式 |
@@ -150,6 +150,9 @@ matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env var
 MIT licensed. Default branch `main`, direct commits, no pull requests.
 
 ## 变更记录
+
+- 2026-12-26：登录页加「用游戏内登录码」表单：`/api/state` 返回 `pairing.enabled` 时展开，填游戏内 `/account code` 领到的 8 位码 + 两次密码，提交 `POST /api/pair`；成功按 `mode` 提示「账号已创建」或「密码已重设」并进入 `next` / 大厅。原来那句「用 `/account create` 去浏览器验证」的提示改成「用 `/account code` 领码」。
+
 
 - 2026-12-26：**未命中静态路由的路径改为兜底反代**。之前只反代 `/api/*` 与 `/chat/api/*`，`/dynmap/`、`/squaremap/`、`/mtr/` 这类由模组接管的地图页会 404；现在静态表（四页、静态资源、`/healthz`、`/favicon.ico`、`/chat`→301）优先，其余全部原样转给网页接口模组。实测 `/dynmap/`、`/nope` 均按后端结果返回（前者 200，后者 404）。
 

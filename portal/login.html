@@ -49,6 +49,10 @@
   code{background:#f2f5fa;border:1px solid var(--line);padding:1px 6px;border-radius:6px;color:#2b5fb8}
   a{color:var(--accent)}
   .row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+  details.pair{margin-top:16px;border:1px solid var(--line);border-radius:var(--radius-sm);padding:0 12px 4px;background:var(--tile-bg)}
+  details.pair summary{cursor:pointer;padding:12px 0;font-size:14px;font-weight:600;color:#2b5fb8;list-style:none}
+  details.pair summary::-webkit-details-marker{display:none}
+  details.pair[open] summary{border-bottom:1px solid var(--line);margin-bottom:4px}
   .badge{font-size:12px;color:var(--muted);background:var(--chip-bg);border:1px solid var(--line);padding:3px 9px;border-radius:999px}
   @media (max-width:600px){
     .hero{height:calc(var(--hero-h) * .86)}
@@ -85,7 +89,23 @@
       <button id="loginBtn" type="submit">登录</button>
       <div class="msg" id="loginMsg"></div>
     </form>
-    <div class="hint">还没有账号？进入游戏，在聊天栏输入 <code>/account create 密码</code>，再到浏览器完成验证。</div>
+    <div class="hint" id="howto">还没有账号？进入游戏，在聊天栏输入 <code>/account code</code> 领取登录码，再在本页下方提交。</div>
+
+    <details class="pair" id="pairBox" hidden>
+      <summary>用游戏内登录码（建号 / 重设密码）</summary>
+      <div class="hint">在游戏聊天栏输入 <code>/account code</code> 会私聊给你一个 8 位码，5 分钟内有效、只能用一次。已有账号时，提交同一个码就是重设密码。</div>
+      <form id="pairForm">
+        <label for="pCode">登录码</label>
+        <input id="pCode" placeholder="K7QD-3M2F" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <label for="pPass">设置密码</label>
+        <input id="pPass" type="password" autocomplete="new-password" required>
+        <label for="pPass2">再输一次</label>
+        <input id="pPass2" type="password" autocomplete="new-password" required>
+        <button id="pairBtn" type="submit">提交登录码</button>
+        <div class="msg" id="pairMsg"></div>
+      </form>
+    </details>
+
     <div class="hint"><a href="/lobby">返回大厅</a></div>
   </section>
 </main>
@@ -121,6 +141,10 @@
     $('loginMsg').textContent = '服务器尚未配置身份验证，暂时无法注册（已有账号仍可登录）';
     $('loginMsg').className = 'msg bad';
   }
+  if (state.pairing && state.pairing.enabled) {
+    $('pairBox').hidden = false;
+    $('howto').innerHTML = '还没有账号？进入游戏，在聊天栏输入 <code>/account code</code> 领取登录码，再在下方提交。';
+  }
 
   $('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -137,6 +161,36 @@
       });
       const data = await res.json();
       if (!res.ok || !data.ok) throw new Error(data.error || '登录失败');
+      location.href = target || '/lobby';
+    } catch (err) {
+      msg.className = 'msg bad';
+      msg.textContent = err.message;
+      btn.disabled = false;
+    }
+  });
+
+  $('pairForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('pairBtn');
+    const msg = $('pairMsg');
+    msg.className = 'msg';
+    const code = $('pCode').value.trim();
+    const pass = $('pPass').value;
+    if (!code) { msg.className = 'msg bad'; msg.textContent = '请填写登录码'; return; }
+    if (pass.length < 8) { msg.className = 'msg bad'; msg.textContent = '密码至少 8 位'; return; }
+    if (pass !== $('pPass2').value) { msg.className = 'msg bad'; msg.textContent = '两次输入的密码不一致'; return; }
+    btn.disabled = true;
+    msg.textContent = '提交中…';
+    try {
+      const res = await fetch('/api/pair', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({code, password: pass})
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || '提交失败');
+      msg.className = 'msg';
+      msg.textContent = (data.mode === 'reset' ? '密码已重设，正在进入…' : '账号已创建，正在进入…');
       location.href = target || '/lobby';
     } catch (err) {
       msg.className = 'msg bad';
