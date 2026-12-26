@@ -18,7 +18,7 @@
 | `portal/maps.css` | 同上目录 `maps.css` | `config/caihongcity-portal/pages/maps.css`（管反代来的地图页，与上一份互不共用） |
 | `portal/hero.jpg` | 同上目录 `hero.jpg` | `config/caihongcity-portal/pages/hero.jpg` |
 | `portal/portal-api.js` | 同上目录 `portal-api.js` | 无落点，由门户以 `/portal-api.js` 提供 |
-| `chatroom/index.html` | `caihongcity-chatroom/src/main/resources/caihongcity_chatroom/web/index.html` | 无落点：聊天室页面固定读 jar 内这一份（只有样式可覆盖） |
+| `chatroom/index.html` | `caihongcity-portal/src/main/resources/caihongcity_chatroom/web/index.html`（聊天室已并入门户模组） | 无落点：聊天室页面固定读 jar 内这一份（只有样式可覆盖） |
 | `chatroom/custom.css` | 同上目录 `custom.css` | `config/caihongcity-chatroom/custom.css` |
 
 规则：
@@ -54,12 +54,13 @@ This repository holds the **web front-end sources** for a CaihongCity dedicated 
 stay in [CaihongCity](https://github.com/oolongmen-labs/CaihongCity), and the table above maps every file to its
 in-jar location and to the folder where a server owner can override it.
 
-While the mods still bundle a copy of these files, this repo is the place to edit pages: portal pages
+While the mod still bundles a copy of these files, this repo is the place to edit pages: portal pages
 (`lobby` / `login` / `verify`), both stylesheets and the hero image are re-read on every request from
 `config/caihongcity-portal/pages/`, so dropping a file over the bundled one takes effect on refresh; the chatroom
-only allows its `custom.css` to be overridden.
+only allows its `custom.css` to be overridden (it lives in `config/caihongcity-chatroom/custom.css`).
 
 Every URL in the pages is absolute from the portal root (`/api/...`, `/hero.jpg`, and `/chat/api/...` for the
-chatroom), so the pages only behave correctly when served by the portal or by the chatroom's own port.
+chatroom), so the pages only behave correctly when served by the portal — the chatroom is built into the portal mod
+and shares its single port (default 8890): the standalone chatroom port is gone.
 
 MIT licensed. Default branch `main`, direct commits, no pull requests.
