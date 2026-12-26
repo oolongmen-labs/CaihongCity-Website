@@ -52,10 +52,12 @@ npm start -- --backend http://10.0.0.5:8890
 | `/hero.jpg`、`/custom.css`、`/maps.css`、`/portal-api.js` | 本服务 | 门户静态资源 |
 | `/chat/custom.css` | 本服务 | 聊天室样式 |
 | `/healthz` | 本服务 | 健康检查（含后端探测） |
-| `/api/*`、`/chat/api/*` | 门户模组（反代） | 状态、登录、验证、LittleSkin/微软、聊天收发与 SSE |
+| `/api/*`、`/chat/api/*` | 网页接口模组（反代） | 状态、登录、验证、LittleSkin/微软、聊天收发与 SSE |
+| 其余一切路径 | 网页接口模组（反代） | **兜底**：`/dynmap/`、`/squaremap/`、`/mtr/` 与模组注册的子页面都靠这条走，不在这里写死 |
 
 反代细节：
 
+- 静态路由（上面列出的页面与资源、`/healthz`、`/favicon.ico`、`/chat`→301）优先命中，**没命中的一律反代**给后端，所以新增地图或子页面不用改 `server.mjs`；
 - 方法、请求头（含 `Cookie`）、请求体、查询串原样转发，回包（含 `Set-Cookie`）原样返回，所以**登录态在本服务与模组之间是同一份**；
 - `text/event-stream` 不缓冲、不设空闲超时，并补 `X-Accel-Buffering: off` 给 nginx；
 - 加上 `X-Forwarded-For` / `X-Forwarded-Host` / `X-Forwarded-Proto`；
@@ -148,5 +150,8 @@ matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env var
 MIT licensed. Default branch `main`, direct commits, no pull requests.
 
 ## 变更记录
+
+- 2026-12-26：**未命中静态路由的路径改为兜底反代**。之前只反代 `/api/*` 与 `/chat/api/*`，`/dynmap/`、`/squaremap/`、`/mtr/` 这类由模组接管的地图页会 404；现在静态表（四页、静态资源、`/healthz`、`/favicon.ico`、`/chat`→301）优先，其余全部原样转给网页接口模组。实测 `/dynmap/`、`/nope` 均按后端结果返回（前者 200，后者 404）。
+
 
 - 2026-12-26：**从"静态源文件镜像"变成可运行的网页**。新增 `server.mjs`（Node.js ≥ 18，零依赖）、`package.json`、`Dockerfile`：按门户路径发 `/`、`/lobby`、`/login`、`/verify`、`/chat/` 及 `/hero.jpg`、`/custom.css`、`/maps.css`、`/portal-api.js`、`/chat/custom.css`，自动注入对应的样式表链接；`/api/*` 与 `/chat/api/*` 反向代理到门户模组（默认 `127.0.0.1:8890`），方法/头/Cookie/请求体/查询串原样透传、SSE 不缓冲不超时，后端不可达时回 `503 backend_unreachable` 而页面照开；新增 `/healthz` 带后端探测。页面目录可用 `--portal-dir` / `--chatroom-dir` 指向服务器上的 `config/caihongcity-portal/pages/` 与 `config/caihongcity-chatroom/` 落点，改完刷新即生效；自定义目录里缺的文件自动回退仓库自带副本。实测：四页与全部静态资源 200、`/chat` 301 到 `/chat/`、`/chat/api/state` 与 `/chat/api/stream` 透传正常、`POST /api/login` 假账号回 401、未登录 `POST /chat/api/send` 回 403、后端指向死端口时页面 200 而接口 503。

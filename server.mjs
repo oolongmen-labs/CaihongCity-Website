@@ -280,7 +280,9 @@ const server = createServer(async (req, res) => {
 
     const route = ROUTES.get(pathname);
     if (!route) {
-      return sendText(res, 404, `没有这个路径：${pathname}\n可用的页面：/ /lobby /login /verify /chat/；接口：/api/*、/chat/api/*`);
+      // 页面与接口之外的路径一律交给后端：/dynmap/、/squaremap/、/mtr/ 这类反代页面、
+      // 以及以后模块自己注册的子页面，都不需要在这里登记
+      return proxy(req, res);
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.setHeader('allow', 'GET, HEAD');
