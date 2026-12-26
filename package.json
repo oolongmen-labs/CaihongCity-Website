@@ -1,0 +1,16 @@
+{
+  "name": "caihongcity-website",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "彩虹市服务端官网：门户与聊天室网页的表现层宿主（Node.js，零依赖，反代到门模组）",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "dev": "node --watch server.mjs",
+    "check": "node --check server.mjs"
+  },
+  "license": "MIT"
+}

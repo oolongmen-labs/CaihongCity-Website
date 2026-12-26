@@ -1,11 +1,106 @@
 # 彩虹市：服务端官网（CaihongCity Website）
 
-彩虹市专用服务端的**网页源文件仓库**：这里不放 Minecraft 模组代码，只放门户与聊天室对外呈现的 HTML / CSS / JS / 图片。
-模组的 Java 代码仍然在 [CaihongCity](https://github.com/oolongmen-labs/CaihongCity) 里，两边的对应关系见下面「文件地图」。
+彩虹市专用服务端的**网页端**：门户与聊天室对外呈现的页面，加上一个能把它们真正跑起来的 Node.js 宿主。
 
-- 许可：MIT
-- 默认分支：`main`（直接提交，不走 PR）
-- 当前状态：**镜像阶段**——本仓库先收下网页源文件；模组 jar 里暂时仍带同一份副本，互不删除，等集中实施那一步再决定模组怎么从本仓库取页面
+- 这里不放 Minecraft 模组代码；模组（门户/聊天室）仍在 [CaihongCity](https://github.com/oolongmen-labs/CaihongCity) 里
+- 分工：**模组是数据后端**（账号、会话、聊天记录、游戏内镜像），**本仓库是表现层 + 网页入口**
+- 许可：MIT；默认分支 `main`（直接提交，不走 PR）
+
+## 跑起来
+
+零依赖，只需要 Node.js ≥ 18（不用 `npm install`）：
+
+```bash
+npm start                    # 默认 0.0.0.0:3000，反代到 http://127.0.0.1:8890
+npm start -- --port 8080     # 换端口
+npm start -- --backend http://10.0.0.5:8890
+```
+
+启动后打开 <http://127.0.0.1:3000/>：大厅、登录、验证、聊天室四个页面都在，`/api/*` 与 `/chat/api/*` 原样转给门户模组（含 SSE 实时推送），登录、发消息、撤回都能直接在浏览器里跑通。
+
+配置项（命令行参数优先，其次环境变量）：
+
+| 命令行 | 环境变量 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `--port` | `PORT` | `3000` | 本服务监听端口 |
+| `--host` | `HOST` | `0.0.0.0` | 监听地址，只给本机用可设 `127.0.0.1` |
+| `--backend` | `BACKEND_URL` | `http://127.0.0.1:8890` | 门户模组地址；`/api/*`、`/chat/api/*` 全部转给它 |
+| `--portal-dir` | `PORTAL_DIR` | `./portal` | 门户页面与静态文件所在目录 |
+| `--chatroom-dir` | `CHATROOM_DIR` | `./chatroom` | 聊天室页面与样式所在目录 |
+
+`npm run dev` 用 `node --watch` 起，改完文件自动重启（页面本身每次请求重读，无需重启）。
+
+### 健康检查
+
+`GET /healthz` 会顺手探一次后端的 `/api/state`：
+
+```json
+{"ok": true, "host": "caihongcity-website", "port": 3000,
+ "backend": "http://127.0.0.1:8890", "backendStatus": 200,
+ "portalDir": ".../portal", "chatroomDir": ".../chatroom"}
+```
+
+后端没起来时返回 `503` 且 `ok: false`，但**页面照常能开**——这时接口回 `503 backend_unreachable`，页面显示「门户状态读取失败」，不会白屏。
+
+## 路由表
+
+| 路径 | 谁响应 | 说明 |
+| --- | --- | --- |
+| `/`、`/lobby` | 本服务 | `portal/lobby.html`，自动注入 `/custom.css` |
+| `/login`、`/verify` | 本服务 | `portal/login.html`、`portal/verify.html` |
+| `/chat`、`/chat/` | 本服务 | `chatroom/index.html`，自动注入 `/chat/custom.css`（`/chat` 301 到 `/chat/`） |
+| `/hero.jpg`、`/custom.css`、`/maps.css`、`/portal-api.js` | 本服务 | 门户静态资源 |
+| `/chat/custom.css` | 本服务 | 聊天室样式 |
+| `/healthz` | 本服务 | 健康检查（含后端探测） |
+| `/api/*`、`/chat/api/*` | 门户模组（反代） | 状态、登录、验证、LittleSkin/微软、聊天收发与 SSE |
+
+反代细节：
+
+- 方法、请求头（含 `Cookie`）、请求体、查询串原样转发，回包（含 `Set-Cookie`）原样返回，所以**登录态在本服务与模组之间是同一份**；
+- `text/event-stream` 不缓冲、不设空闲超时，并补 `X-Accel-Buffering: off` 给 nginx；
+- 加上 `X-Forwarded-For` / `X-Forwarded-Host` / `X-Forwarded-Proto`；
+- 后端连不上时给 `503` JSON，而不是让浏览器挂住。
+
+## 页面目录可以指向服务器
+
+页面文件每次请求重读，所以可以直接把本服务指向服务器上那一份，改完刷新即生效：
+
+```bash
+npm start -- --portal-dir /path/to/server/config/caihongcity-portal/pages \
+             --chatroom-dir /path/to/server/config/caihongcity-chatroom
+```
+
+两个目录里的文件名和仓库不完全一样（服务器门户目录没有 `portal-api.js`，聊天室目录只有 `custom.css`、没有 `index.html`）。缺哪个就自动回退到仓库自带的那份，两边都没有才 404 并打印实际查找路径——所以把 `--chatroom-dir` 指到 `config/caihongcity-chatroom/` 也能只覆盖样式、页面仍用仓库里的版本。
+
+## 放公网
+
+前面挂一层 nginx / Caddy 即可，SSE 是唯一要注意的点：
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;        # 不关掉，聊天室实时消息会被攒住
+    proxy_read_timeout 1d;      # SSE 是长连接
+}
+```
+
+- 走 HTTPS 时，门户模组配置里的 `public_url` 要填公网地址（Cookie 才会带 `Secure`），否则浏览器可能不认会话；
+- 本服务与门户同源反代，不需要额外配 CORS；也请不要单独把 `/api/*` 映射到别的域名。
+
+## Docker
+
+```bash
+docker build -t caihongcity-website .
+docker run --rm -p 3000:3000 \
+  -e BACKEND_URL=http://host.docker.internal:8890 \
+  caihongcity-website
+```
+
+镜像内置页面，`HEALTHCHECK` 打的就是 `/healthz`。
 
 ## 文件地图
 
@@ -17,50 +112,41 @@
 | `portal/custom.css` | 同上目录 `custom.css` | `config/caihongcity-portal/pages/custom.css`（管门户自己的页面） |
 | `portal/maps.css` | 同上目录 `maps.css` | `config/caihongcity-portal/pages/maps.css`（管反代来的地图页，与上一份互不共用） |
 | `portal/hero.jpg` | 同上目录 `hero.jpg` | `config/caihongcity-portal/pages/hero.jpg` |
-| `portal/portal-api.js` | 同上目录 `portal-api.js` | 无落点，由门户以 `/portal-api.js` 提供 |
-| `chatroom/index.html` | `caihongcity-portal/src/main/resources/caihongcity_chatroom/web/index.html`（聊天室已并入门户模组） | 无落点：聊天室页面固定读 jar 内这一份（只有样式可覆盖） |
+| `portal/portal-api.js` | 同上目录 `portal-api.js` | 无落点，由门户（或本服务）以 `/portal-api.js` 提供 |
+| `chatroom/index.html` | `caihongcity-portal/src/main/resources/caihongcity_chatroom/web/index.html`（聊天室已并入门户模组） | 无落点：聊天室页面固定读 jar 内这一份 |
 | `chatroom/custom.css` | 同上目录 `custom.css` | `config/caihongcity-chatroom/custom.css` |
 
-规则：
-
-- 门户页面（`lobby` / `login` / `verify`）与两份样式、头图都能被服务器上的同名文件整页替换，**每次请求重读**，改完刷新即生效；
-- 聊天室只有 `custom.css` 可外部覆盖，页面本体目前必须进 jar；
-- 两份 `custom.css` 不共用：`portal/custom.css` 只作用于 `cc-page-*` 的门户页，`chatroom/custom.css` 只作用于聊天室。
-
-## 页面对后端的依赖
-
-页面里的路径一律写成相对**门户根**的绝对路径，所以只能由门户（默认 `8890`）或聊天室自己的端口来托管，浏览器直接打开文件会全是 404：
-
-| 前缀 | 用途 |
-| --- | --- |
-| `/api/state`、`/api/login`、`/api/logout` | 门户：模块状态、登录、登出 |
-| `/api/pending`、`/api/verify`、`/api/device/poll`、`/api/browser/*` | 门户：注册/改密的一次性验证与 LittleSkin、微软登录 |
-| `/hero.jpg`、`/custom.css`、`/maps.css`、`/portal-api.js` | 门户静态资源 |
-| `/chat/api/*` | 聊天室（门户模式下带 `/chat` 前缀，独立模式下是 `/api/*`） |
-
-聊天室的 `index.html` 自己拼前缀（`/chat` 或空），所以同一份文件在两种部署方式下都能用。
+规则：两份 `custom.css` 不共用（`portal/custom.css` 只作用于 `cc-page-*` 的门户页，`chatroom/custom.css` 只作用于聊天室）。
 
 ## 改网页的约定
 
-1. 只改本仓库，别直接改模组里的同名文件——两边暂时各有一份，集中实施时会以本仓库为唯一源头；
-2. 样式优先改 `custom.css` 里的 CSS 变量（`--accent`、`--card-w`、`--hero-h`、`--radius` 等），不要去动页面里那段基础样式；
-3. 改完把对应文件复制到服务器落点（见上表），刷新浏览器验证；
+1. 只改本仓库，别直接改模组里的同名文件；
+2. 样式优先改 `custom.css` 里的 CSS 变量（`--accent`、`--card-w`、`--hero-h`、`--radius` 等），不要动页面里那段基础样式；
+3. 改完把对应文件复制到服务器落点（见上表），或用 `--portal-dir` 直接指向落点，刷新验证；
 4. 提交信息写清改了哪个页面、改了哪一块，例如 `portal: 大厅按钮卡片改为两列`。
 
 ## English
 
-This repository holds the **web front-end sources** for a CaihongCity dedicated server: the portal pages
-(`portal/`) and the chatroom page and stylesheet (`chatroom/`). No Minecraft mod code lives here — the Fabric mods
-stay in [CaihongCity](https://github.com/oolongmen-labs/CaihongCity), and the table above maps every file to its
-in-jar location and to the folder where a server owner can override it.
+This repo is the **web front-end** for a CaihongCity dedicated server: the portal pages (`portal/`), the chatroom
+page and its stylesheet (`chatroom/`), plus a zero-dependency Node.js host that actually serves them.
 
-While the mod still bundles a copy of these files, this repo is the place to edit pages: portal pages
-(`lobby` / `login` / `verify`), both stylesheets and the hero image are re-read on every request from
-`config/caihongcity-portal/pages/`, so dropping a file over the bundled one takes effect on refresh; the chatroom
-only allows its `custom.css` to be overridden (it lives in `config/caihongcity-chatroom/custom.css`).
+```bash
+npm start                      # http://0.0.0.0:3000, proxying to http://127.0.0.1:8890
+npm start -- --port 8080 --backend http://10.0.0.5:8890
+```
 
-Every URL in the pages is absolute from the portal root (`/api/...`, `/hero.jpg`, and `/chat/api/...` for the
-chatroom), so the pages only behave correctly when served by the portal — the chatroom is built into the portal mod
-and shares its single port (default 8890): the standalone chatroom port is gone.
+The host serves `/`, `/lobby`, `/login`, `/verify`, `/chat/` and the static assets, and reverse-proxies `/api/*` and
+`/chat/api/*` (including SSE) to the portal mod. Methods, headers, cookies, bodies and query strings pass through
+untouched, so the login session is shared between the host and the mod. When the mod is down, pages still load and
+the APIs answer `503 backend_unreachable`; `/healthz` reports the backend state.
+
+It is **not** a second backend: accounts, sessions and chat history stay in the mod (`caihongcity_portal`), which owns
+the single port 8890. Config via flags (`--port`, `--host`, `--backend`, `--portal-dir`, `--chatroom-dir`) or the
+matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env vars. Behind nginx, disable
+`proxy_buffering` and raise `proxy_read_timeout` so the chat stream is not buffered. A `Dockerfile` is included.
 
 MIT licensed. Default branch `main`, direct commits, no pull requests.
+
+## 变更记录
+
+- 2026-12-26：**从"静态源文件镜像"变成可运行的网页**。新增 `server.mjs`（Node.js ≥ 18，零依赖）、`package.json`、`Dockerfile`：按门户路径发 `/`、`/lobby`、`/login`、`/verify`、`/chat/` 及 `/hero.jpg`、`/custom.css`、`/maps.css`、`/portal-api.js`、`/chat/custom.css`，自动注入对应的样式表链接；`/api/*` 与 `/chat/api/*` 反向代理到门户模组（默认 `127.0.0.1:8890`），方法/头/Cookie/请求体/查询串原样透传、SSE 不缓冲不超时，后端不可达时回 `503 backend_unreachable` 而页面照开；新增 `/healthz` 带后端探测。页面目录可用 `--portal-dir` / `--chatroom-dir` 指向服务器上的 `config/caihongcity-portal/pages/` 与 `config/caihongcity-chatroom/` 落点，改完刷新即生效；自定义目录里缺的文件自动回退仓库自带副本。实测：四页与全部静态资源 200、`/chat` 301 到 `/chat/`、`/chat/api/state` 与 `/chat/api/stream` 透传正常、`POST /api/login` 假账号回 401、未登录 `POST /chat/api/send` 回 403、后端指向死端口时页面 200 而接口 503。
