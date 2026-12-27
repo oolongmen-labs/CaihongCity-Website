@@ -82,7 +82,10 @@
     <div class="hint" id="offlineHint" hidden></div>
     <div class="row" style="margin-top:16px">
       <a class="btn" id="loginBtn" href="/login">前往登录</a>
-      <button class="btn ghost" id="logoutBtn" hidden>退出登录</button>
+      <div style="display:flex;gap:8px">
+        <a class="btn ghost" id="sessionsBtn" href="/sessions" hidden>登录设备</a>
+        <button class="btn ghost" id="logoutBtn" hidden>退出登录</button>
+      </div>
     </div>
     <div class="hint">登录一次，所有网页页面的登录状态通用；需要身份的功能会在页面上提示。</div>
   </section>
@@ -129,6 +132,7 @@
     $('userState').textContent = '已登录';
     $('loginBtn').hidden = true;
     $('logoutBtn').hidden = false;
+    $('sessionsBtn').hidden = false;
   }
   $('logoutBtn').addEventListener('click', async () => {
     await fetch('/api/logout', {method:'POST'});

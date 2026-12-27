@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>彩虹市 · 登录设备</title>
+<style>
+  :root{
+    /* 主题变量：custom.css 里重写这几行就能换整体风格 */
+    --text:#1d2533;--muted:#5f6b7d;--line:#e3e8f2;
+    --accent:#3f7ee8;--accent-2:#6f5cf0;
+    --bad:#d94a45;--good:#1f9d63;
+    --shadow:0 10px 30px rgba(18,36,68,.11);
+    --radius:16px;--radius-sm:10px;
+    --card-w:760px;--hero-h:240px;--hero-pos:center 55%;
+    --tile-bg:#f8faff;--chip-bg:#f5f7fb;
+    --hero-scrim:linear-gradient(180deg,rgba(7,15,32,.70) 0%,rgba(7,15,32,.60) 34%,rgba(7,15,32,.44) 56%,
+      rgba(7,15,32,.20) 70%,rgba(255,255,255,.55) 85%,#fff 100%);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#fff;color:var(--text);
+       font:15px/1.65 "Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;min-height:100vh}
+  .hero{position:relative;height:var(--hero-h);overflow:hidden;background:#cfd8ea}
+  .hero-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:var(--hero-pos);filter:brightness(.9) saturate(1.06)}
+  .hero::after{content:"";position:absolute;inset:0;background:var(--hero-scrim)}
+  .hero-inner{position:absolute;left:50%;top:44px;transform:translateX(-50%);z-index:2;
+    width:100%;max-width:var(--card-w);padding:0 20px;color:#fff}
+  .kicker{display:flex;align-items:center;gap:10px;font-size:11.5px;letter-spacing:.42em;
+    text-transform:uppercase;color:rgba(255,255,255,.9)}
+  .kicker::before{content:"";width:26px;height:1px;background:rgba(255,255,255,.75)}
+  .hero h1{margin:10px 0 8px;font-size:32px;font-weight:700;letter-spacing:3px;
+    text-shadow:0 4px 26px rgba(6,14,30,.55)}
+  .hero p{margin:0;font-size:15px;font-weight:500;color:#fff;letter-spacing:.4px;
+    text-shadow:0 2px 10px rgba(4,10,24,.75)}
+  main{position:relative;z-index:3;max-width:var(--card-w);margin:-40px auto 0;padding:0 20px 80px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:22px;margin-bottom:16px;
+        box-shadow:var(--shadow)}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:14px}
+  .badge{font-size:12px;color:var(--muted);background:var(--chip-bg);border:1px solid var(--line);
+         padding:3px 9px;border-radius:999px;white-space:nowrap}
+  .badge.here{color:#1a6b46;background:#f0fbf5;border-color:#bfe7d3}
+  a{color:var(--accent)}
+  .btn{display:inline-block;padding:10px 18px;border-radius:var(--radius-sm);border:0;
+       background:linear-gradient(90deg,var(--accent),var(--accent-2));color:#fff;font-weight:600;text-decoration:none;
+       cursor:pointer;font-size:14px}
+  .btn.ghost{background:#fff;border:1px solid var(--line);color:var(--text);font-weight:500;padding:7px 13px}
+  .btn.danger{background:#fff;border:1px solid #f2c9c7;color:var(--bad);font-weight:500;padding:6px 12px;font-size:13px}
+  .btn:disabled{opacity:.5;cursor:default}
+  .hint{color:var(--muted);font-size:13px;margin-top:12px}
+  .devices{margin-top:16px;border-top:1px solid var(--line)}
+  .dev{display:flex;gap:14px;align-items:flex-start;justify-content:space-between;
+       padding:14px 0;border-bottom:1px solid var(--line)}
+  .dev:last-child{border-bottom:0}
+  .dev .who{font-weight:600;font-size:14.5px;color:#1b2740;word-break:break-word}
+  .dev .meta{color:var(--muted);font-size:12.5px;margin-top:3px}
+  .dev .acts{flex:0 0 auto;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+  .msg{margin-top:12px;font-size:13.5px}
+  .msg.bad{color:var(--bad)}
+  .msg.good{color:var(--good)}
+  .empty{color:var(--muted);font-size:14px;padding:14px 0}
+  [hidden]{display:none !important}
+  @media (max-width:600px){
+    .hero{height:calc(var(--hero-h) * .9)}
+    .hero-inner{top:34px;padding:0 16px}
+    .hero h1{font-size:26px}
+    main{margin-top:-30px;padding:0 16px 64px}
+    .card{padding:18px}
+    .dev{flex-direction:column;gap:10px}
+    .dev .acts{align-items:flex-start;flex-direction:row}
+  }
+</style>
+</head>
+<body>
+<header class="hero">
+  <img class="hero-img" src="/hero.jpg" alt="">
+  <div class="hero-inner">
+    <div class="kicker">CaihongCity</div>
+    <h1>登录设备</h1>
+    <p>看看哪些设备还留着登录状态，不在手里的可以当场踢掉</p>
+  </div>
+</header>
+<main>
+  <section class="card" id="offlineCard" hidden>
+    <div class="row"><strong id="offlineTitle">没有配置登录功能</strong><span class="badge">仅页面</span></div>
+    <div class="hint" id="offlineHint"></div>
+    <div class="hint"><a href="/lobby">返回大厅</a></div>
+  </section>
+
+  <section class="card" id="needLogin" hidden>
+    <div class="row"><strong>要先登录才能看设备列表</strong><span class="badge">未登录</span></div>
+    <div class="hint"><a class="btn" href="/login?next=/sessions">前往登录</a></div>
+  </section>
+
+  <section class="card" id="listCard" hidden>
+    <div class="row"><strong>已登录的设备</strong><span class="badge" id="deviceCount">0 台</span></div>
+    <div class="hint">每台设备是一条独立会话；有效期默认 30 天，由服务端 <code>session_days</code> 决定。退出某台设备后，那边的页面下次请求就会被要求重新登录。</div>
+    <div class="devices" id="devices"></div>
+    <div class="row" style="margin-top:16px">
+      <a class="btn ghost" href="/lobby">返回大厅</a>
+      <button class="btn danger" id="revokeOthers">退出其它所有设备</button>
+    </div>
+    <div class="msg" id="msg"></div>
+  </section>
+</main>
+<script>
+(async function () {
+  const $ = (id) => document.getElementById(id);
+  const offlineCodes = new Set(['no_backend', 'backend_unreachable', 'backend_error']);
+  const el = document.getElementById('cc-portal-data');
+  let state = null;
+  try { state = el ? JSON.parse(el.textContent) : null; } catch (e) { state = null; }
+  if (!state) state = await fetch('/api/state', {cache:'no-store'}).then(r => r.json()).catch(() => null);
+
+  function showOffline(data) {
+    $('offlineTitle').textContent = data && data.code === 'backend_unreachable' ? '登录服务没有启动' : '没有配置登录功能';
+    $('offlineHint').textContent = (data && data.error) || '没有配置登录功能';
+    $('listCard').hidden = true;
+    $('needLogin').hidden = true;
+    $('offlineCard').hidden = false;
+  }
+  if (!state || !state.ok) { showOffline(state); return; }
+  if (!state.loggedIn) { $('needLogin').hidden = false; return; }
+  $('listCard').hidden = false;
+
+  // 把 UA 压成一句人话：浏览器 + 系统，够分辨设备就行
+  function describe(ua) {
+    if (!ua) return '未知设备';
+    let browser = '浏览器';
+    if (/Edg\//.test(ua)) browser = 'Edge';
+    else if (/OPR\/|Opera/.test(ua)) browser = 'Opera';
+    else if (/Firefox\//.test(ua)) browser = 'Firefox';
+    else if (/Chrome\//.test(ua)) browser = 'Chrome';
+    else if (/Safari\//.test(ua)) browser = 'Safari';
+    else if (/curl\//.test(ua)) browser = 'curl（命令行）';
+    let os = '';
+    if (/Windows NT 10/.test(ua)) os = 'Windows 10/11';
+    else if (/Windows/.test(ua)) os = 'Windows';
+    else if (/iPhone|iPad/.test(ua)) os = 'iOS';
+    else if (/Android/.test(ua)) os = 'Android';
+    else if (/Mac OS X/.test(ua)) os = 'macOS';
+    else if (/Linux/.test(ua)) os = 'Linux';
+    return os ? browser + ' · ' + os : browser;
+  }
+
+  function when(ms) {
+    const d = new Date(ms);
+    if (Number.isNaN(d.getTime())) return '—';
+    const diff = Date.now() - ms;
+    const min = Math.round(diff / 60000);
+    if (min < 1) return '刚刚';
+    if (min < 60) return min + ' 分钟前';
+    if (min < 60 * 24) return Math.round(min / 60) + ' 小时前';
+    if (min < 60 * 24 * 30) return Math.round(min / 1440) + ' 天前';
+    return d.toLocaleDateString();
+  }
+
+  function day(ms) {
+    const d = new Date(ms);
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString();
+  }
+
+  async function load() {
+    const res = await fetch('/api/sessions', {cache:'no-store'});
+    const data = await res.json().catch(() => ({}));
+    if (offlineCodes.has(data.code)) { showOffline(data); return; }
+    if (res.status === 401) { $('listCard').hidden = true; $('needLogin').hidden = false; return; }
+    if (!res.ok || !data.ok) {
+      $('msg').className = 'msg bad';
+      $('msg').textContent = data.error || '读取设备列表失败';
+      return;
+    }
+    const box = $('devices');
+    box.innerHTML = '';
+    const items = data.items || [];
+    $('deviceCount').textContent = items.length + ' 台';
+    if (!items.length) {
+      box.innerHTML = '<div class="empty">这台设备是唯一一条会话，但它刚刚被别处退出了？刷新一下看看。</div>';
+      return;
+    }
+    for (const it of items) {
+      const row = document.createElement('div');
+      row.className = 'dev';
+      const left = document.createElement('div');
+      const who = document.createElement('div');
+      who.className = 'who';
+      who.textContent = describe(it.ua);
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = (it.ip || '来源未知') + ' · 最近活跃 ' + when(it.seen) + ' · ' + day(it.expiresAt) + ' 到期';
+      left.append(who, meta);
+      const right = document.createElement('div');
+      right.className = 'acts';
+      const badge = document.createElement('span');
+      badge.className = it.current ? 'badge here' : 'badge';
+      badge.textContent = it.current ? '当前这台' : day(it.created) + ' 登录';
+      right.append(badge);
+      if (!it.current) {
+        const btn = document.createElement('button');
+        btn.className = 'btn danger';
+        btn.textContent = '退出这台';
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          await fetch('/api/sessions/revoke', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({id: it.id})
+          }).catch(() => {});
+          await load();
+        });
+        right.append(btn);
+      }
+      row.append(left, right);
+      box.append(row);
+    }
+  }
+
+  $('revokeOthers').addEventListener('click', async () => {
+    const btn = $('revokeOthers');
+    btn.disabled = true;
+    $('msg').className = 'msg';
+    $('msg').textContent = '正在退出…';
+    try {
+      const res = await fetch('/api/sessions/revoke-others', {method: 'POST'});
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || '操作失败');
+      $('msg').className = 'msg good';
+      $('msg').textContent = data.revoked > 0 ? ('已退出 ' + data.revoked + ' 台设备') : '没有别的设备在线';
+      await load();
+    } catch (err) {
+      $('msg').className = 'msg bad';
+      $('msg').textContent = err.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  await load();
+})();
+</script>
+</body>
+</html>

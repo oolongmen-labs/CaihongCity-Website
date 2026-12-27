@@ -57,7 +57,8 @@ npm start -- --backend http://10.0.0.5:8890
 | 路径 | 谁响应 | 说明 |
 | --- | --- | --- |
 | `/`、`/lobby` | 本服务 | `portal/lobby.html`，自动注入 `/custom.css` |
-| `/login`、`/verify` | 本服务 | `portal/login.html`、`portal/verify.html`；登录页含「用游戏内登录码」表单（`/api/state` 的 `pairing.enabled` 为真时显示，提交到 `/api/pair`） |
+| `/login`、`/verify` | 本服务 | `portal/login.html`、`portal/verify.html`；登录页含「用游戏内登录码」表单（`/api/state` 的 `pairing.enabled` 为真时显示，提交到 `/api/pair`），以及「忘记密码？」折叠区（恢复码 → `/api/recover`、管理员重置码 → `/api/reset`），任一接口返回 `recoveryCode` 时显示一次性恢复码卡片 |
+| `/sessions` | 本服务 | `portal/sessions.html`，登录设备列表（`GET /api/sessions`）与自助踢下线（`/api/sessions/revoke`、`/revoke-others`） |
 | `/chat`、`/chat/` | 本服务 | `chatroom/index.html`，自动注入 `/chat/custom.css`（`/chat` 301 到 `/chat/`） |
 | `/hero.jpg`、`/custom.css`、`/maps.css`、`/portal-api.js` | 本服务 | 门户静态资源 |
 | `/chat/custom.css` | 本服务 | 聊天室样式 |
@@ -116,17 +117,18 @@ docker run --rm -p 3000:3000 \
 
 ## 文件地图
 
-| 本仓库 | 来源（模组内路径） | 服务器落点（改这里就生效，不用重发 jar） |
+| 本仓库 | 谁在用 | 备注 |
 | --- | --- | --- |
-| `portal/lobby.html` | `caihongcity-portal/src/main/resources/caihongcity_portal/web/lobby.html` | `config/caihongcity-portal/pages/lobby.html` |
-| `portal/login.html` | 同上目录 `login.html` | `config/caihongcity-portal/pages/login.html` |
-| `portal/verify.html` | 同上目录 `verify.html` | `config/caihongcity-portal/pages/verify.html` |
-| `portal/custom.css` | 同上目录 `custom.css` | `config/caihongcity-portal/pages/custom.css`（管门户自己的页面） |
-| `portal/maps.css` | 同上目录 `maps.css` | `config/caihongcity-portal/pages/maps.css`（管反代来的地图页，与上一份互不共用） |
-| `portal/hero.jpg` | 同上目录 `hero.jpg` | `config/caihongcity-portal/pages/hero.jpg` |
-| `portal/portal-api.js` | 同上目录 `portal-api.js` | 无落点，由门户（或本服务）以 `/portal-api.js` 提供 |
-| `chatroom/index.html` | 本仓库自有（模组端已删掉所有页面，只剩 `/chat/api/*`） | 无模组落点；`--chatroom-dir` 只用来放 `custom.css` |
-| `chatroom/custom.css` | 同上目录 `custom.css` | `config/caihongcity-chatroom/custom.css` |
+| `portal/lobby.html` | 大厅 `/`、`/lobby` | 模组端已删掉全部页面，这里就是唯一一份；改完刷新即生效 |
+| `portal/login.html` | 登录 `/login` | 含登录码表单、找回入口（恢复码 / 管理员重置码）、恢复码一次性展示卡 |
+| `portal/verify.html` | 第三方验证 `/verify` | 设备码流与授权码流页面 |
+| `portal/sessions.html` | 登录设备 `/sessions` | 设备列表与自助踢下线 |
+| `portal/custom.css` | 门户页样式注入 | 只作用于门户页 |
+| `portal/maps.css` | 反代地图页样式 | 与上一份互不共用 |
+| `portal/hero.jpg` | 顶部头图 | 三个门户页共用 |
+| `portal/portal-api.js` | `window.CaihongPortal` | 页面里调 `addLink`/`addButton`/`state` |
+| `chatroom/index.html` | 聊天室 `/chat/` | 本仓库自有，模组端只有 `/chat/api/*` |
+| `chatroom/custom.css` | 聊天室样式 | 只作用于 `chatroom/index.html` |
 
 规则：两份 `custom.css` 不共用（`portal/custom.css` 只作用于 `cc-page-*` 的门户页，`chatroom/custom.css` 只作用于聊天室）。
 
@@ -181,6 +183,8 @@ matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env var
 MIT licensed. Default branch `main`, direct commits, no pull requests.
 
 ## 变更记录
+
+- 2026-12-27：**新增找回账号与设备管理界面**（配合模组端 P2/P3）。`portal/login.html`：新增「忘记密码？用恢复码或管理员重置码找回」折叠区（两套表单分别打 `/api/recover` 与 `/api/reset`），并新增**恢复码一次性展示卡**——`/api/pair`、`/api/recover`、`/api/reset` 成功都会返回 `recoveryCode`，卡片显示 12 位码 + 「复制」（`navigator.clipboard`，非安全上下文回落到 `execCommand`），点「我已抄好，进入大厅」才继续跳转，避免一闪而过。新增 `portal/sessions.html`（路由 `/sessions`）：登录设备列表按 UA 压成「Chrome · Linux」「浏览器 · iOS」这类人话，显示来源 IP、最近活跃相对时间、到期日期，当前这台带绿色角标且不能踢，其它每台一个「退出这台」，底部「退出其它所有设备」；未登录跳提示、后端不可达显示离线卡。大厅用户卡新增「登录设备」按钮。实测（Chromium + CDP，测试服 8890 + 本服务 3142）：找回 → 恢复码卡 → 「我已抄好」→ 大厅出现按钮 → `/sessions` 两台 → 点「退出这台」后剩 1 台。
 
 - 2026-12-27：**聊天室页面按主流聊天重做交互**（`chatroom/index.html` 基本重写，模组端只补接口）。新增引用（消息右侧 ↩、引用条 `#seq 名字：摘要`、引用块可点回原处并高亮、目标被撤回或不在历史里时降级显示）、`@某人` 高亮（点名字把 `@名字 ` 插进输入框）、撤回样式（虚线 + 「该消息已被撤回」，引用它的消息同步刷新）、未读计数与「回到最新 (N)」、断线横幅 + SSE 自动重连 + 3 秒轮询兜底、字数计数，全部 `textContent` 渲染。顺手删掉早就失效的「填昵称」独立模式弹窗、`api/nick` 与 `sessionStorage` 跳过逻辑，以及会与未读计数打架的 `scroll-behavior:smooth`（程序化 `scrollTop` 变动画后「自动跟随」和「不打扰」会互相顶掉）。实测（Chromium + CDP 真操作，测试服 8890 + 本服务 3142）：引用摘要取的是正文而不是节点、`replyTo:9999` 降级为普通消息、重复与限流两种原因分别命中、撤回后引用块同步、未读 1→2 且点击回底、杀进程后横幅出现且重启后自动恢复。
 

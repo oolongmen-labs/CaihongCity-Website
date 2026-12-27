@@ -86,6 +86,17 @@
     <div class="hint"><a href="/lobby">返回大厅</a></div>
   </section>
 
+  <section class="card" id="recoveryCard" hidden>
+    <div class="row"><strong>这是你的恢复码</strong><span class="badge">只显示这一次</span></div>
+    <div class="hint">忘记密码、又进不了游戏时，用它在本页「忘记密码」里找回账号。请现在抄到安全的地方——关掉这页就再也看不到了；每用一次会自动换一个新的。</div>
+    <div style="display:flex;gap:8px;align-items:center;margin:14px 0 6px">
+      <code id="recoveryCode" style="font-size:19px;letter-spacing:2px;padding:9px 12px;flex:1;text-align:center;user-select:all"></code>
+      <button id="copyRecovery" style="width:auto;margin:0;padding:9px 14px;flex:0 0 auto">复制</button>
+    </div>
+    <div class="msg" id="recoveryMsg"></div>
+    <button id="recoveryDone">我已抄好，进入大厅</button>
+  </section>
+
   <section class="card" id="loginCard" hidden>
     <div class="row"><strong>登录网页账户</strong><span class="badge" id="providerBadge">身份验证</span></div>
     <form id="loginForm">
@@ -113,6 +124,34 @@
       </form>
     </details>
 
+    <details class="pair" id="forgotBox">
+      <summary>忘记密码？用恢复码或管理员重置码找回</summary>
+      <div class="hint">恢复码是 12 位、形如 <code>9Y87-VYSB-D0JR</code>，在游戏内输入 <code>/account code</code> 建号或 <code>/account recover</code> 补领时显示一次。找不到就直接找服主。</div>
+      <form id="recoverForm">
+        <label for="rName">游戏角色名</label>
+        <input id="rName" autocomplete="username" required>
+        <label for="rCode">恢复码</label>
+        <input id="rCode" placeholder="9Y87-VYSB-D0JR" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <label for="rPass">新密码</label>
+        <input id="rPass" type="password" autocomplete="new-password" required>
+        <label for="rPass2">再输一次</label>
+        <input id="rPass2" type="password" autocomplete="new-password" required>
+        <button id="recoverBtn" type="submit">用恢复码找回</button>
+        <div class="msg" id="recoverMsg"></div>
+      </form>
+      <form id="resetForm" style="margin-top:6px;border-top:1px dashed var(--line);padding-top:2px">
+        <div class="hint">服主在控制台执行 <code>/account reset &lt;玩家名&gt;</code> 会给你一个 5 分钟、一次性的 8 位重置码。</div>
+        <label for="sCode">管理员重置码</label>
+        <input id="sCode" placeholder="T1H8-7DN5" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
+        <label for="sPass">新密码</label>
+        <input id="sPass" type="password" autocomplete="new-password" required>
+        <label for="sPass2">再输一次</label>
+        <input id="sPass2" type="password" autocomplete="new-password" required>
+        <button id="resetBtn" type="submit">用重置码改密</button>
+        <div class="msg" id="resetMsg"></div>
+      </form>
+    </details>
+
     <div class="hint"><a href="/lobby">返回大厅</a></div>
   </section>
 </main>
@@ -136,6 +175,43 @@
     $('offlineCard').hidden = false;
   }
   const offlineCodes = new Set(['no_backend', 'backend_unreachable', 'backend_error']);
+
+  // 恢复码只显示这一次：拿到后先停在这张卡上，玩家点「已抄好」才继续
+  let recovery = '';
+  function showRecovery(code, done) {
+    recovery = code || '';
+    if (!recovery) { done(); return; }
+    $('recoveryCode').textContent = recovery;
+    $('recoveryMsg').textContent = '';
+    $('recoveryMsg').className = 'msg';
+    $('loginCard').hidden = true;
+    $('loggedIn').hidden = true;
+    $('recoveryCard').hidden = false;
+    window.scrollTo({top: 0});
+    $('recoveryDone').onclick = done;
+  }
+  $('copyRecovery').addEventListener('click', async () => {
+    const btn = $('copyRecovery');
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(recovery);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = recovery;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.append(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      btn.textContent = '已复制';
+      setTimeout(() => { btn.textContent = '复制'; }, 1600);
+    } catch (e) {
+      $('recoveryMsg').className = 'msg bad';
+      $('recoveryMsg').textContent = '复制失败，请手动选中上面的码抄下来';
+    }
+  });
 
   if (!state || !state.ok) {
     showOffline(state);
@@ -208,13 +284,61 @@
       if (offlineCodes.has(data.code)) { showOffline(data); return; }
       if (!res.ok || !data.ok) throw new Error(data.error || '提交失败');
       msg.className = 'msg';
-      msg.textContent = (data.mode === 'reset' ? '密码已重设，正在进入…' : '账号已创建，正在进入…');
-      location.href = target || '/lobby';
+      msg.textContent = (data.mode === 'reset' ? '密码已重设' : '账号已创建');
+      showRecovery(data.recoveryCode, () => { location.href = target || '/lobby'; });
     } catch (err) {
       msg.className = 'msg bad';
       msg.textContent = err.message;
       btn.disabled = false;
     }
+  });
+
+  // 两个找回入口共用「提交 → 检查 → 拿恢复码 → 进大厅」的收尾
+  async function submitRecover(url, payload, btn, msg) {
+    btn.disabled = true;
+    msg.className = 'msg';
+    msg.textContent = '提交中…';
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (offlineCodes.has(data.code)) { showOffline(data); return; }
+      if (!res.ok || !data.ok) throw new Error(data.error || '提交失败');
+      msg.textContent = '密码已重设';
+      showRecovery(data.recoveryCode, () => { location.href = target || '/lobby'; });
+    } catch (err) {
+      msg.className = 'msg bad';
+      msg.textContent = err.message;
+      btn.disabled = false;
+    }
+  }
+
+  function twoPass(one, two, msg) {
+    if (one !== two) { msg.className = 'msg bad'; msg.textContent = '两次输入的密码不一致'; return false; }
+    if (one.length < 8) { msg.className = 'msg bad'; msg.textContent = '密码至少 8 位'; return false; }
+    return true;
+  }
+
+  $('recoverForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const msg = $('recoverMsg');
+    const name = $('rName').value.trim();
+    const code = $('rCode').value.trim();
+    if (!name || !code) { msg.className = 'msg bad'; msg.textContent = '请填写游戏名和恢复码'; return; }
+    if (!twoPass($('rPass').value, $('rPass2').value, msg)) return;
+    submitRecover('/api/recover', {name, code, password: $('rPass').value}, $('recoverBtn'), msg);
+  });
+
+  $('resetForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const msg = $('resetMsg');
+    const code = $('sCode').value.trim();
+    if (!code) { msg.className = 'msg bad'; msg.textContent = '请填写重置码'; return; }
+    if (!twoPass($('sPass').value, $('sPass2').value, msg)) return;
+    submitRecover('/api/reset', {code, password: $('sPass').value}, $('resetBtn'), msg);
   });
 })();
 </script>

@@ -62,6 +62,7 @@ const ROUTES = new Map([
   ['/lobby', {dir: 'portal', file: 'lobby.html', inject: 'portal'}],
   ['/login', {dir: 'portal', file: 'login.html', inject: 'portal'}],
   ['/verify', {dir: 'portal', file: 'verify.html', inject: 'portal'}],
+  ['/sessions', {dir: 'portal', file: 'sessions.html', inject: 'portal'}],
   ['/hero.jpg', {dir: 'portal', file: 'hero.jpg'}],
   ['/portal-api.js', {dir: 'portal', file: 'portal-api.js'}],
   ['/custom.css', {dir: 'portal', file: 'custom.css'}],
