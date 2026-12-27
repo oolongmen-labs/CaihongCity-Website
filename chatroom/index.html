@@ -33,6 +33,9 @@
 
   .board{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--board-bg);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;position:relative}
   .messages{flex:1;overflow:auto;padding:16px 16px 8px;display:flex;flex-direction:column;gap:10px}  /* 不用 smooth：程序化 scrollTop 会变成动画，未读计数与「回到底部」会互相打架 */
+  .earlier{color:#8792a6;font-size:12.5px;text-align:center;padding:4px 0 10px}
+  .earlier.link{cursor:pointer;color:#7fb0ff}
+  .earlier.link:hover{text-decoration:underline}
   .messages::-webkit-scrollbar{width:8px}
   .messages::-webkit-scrollbar-thumb{background:#2b3340;border-radius:8px}
   .empty{margin:auto;color:var(--muted);text-align:center;font-size:13px;line-height:1.9}
@@ -132,6 +135,7 @@
   <main class="board">
     <div class="offline" id="offline" hidden>连接已断开，正在重连…（这期间收到的消息会在恢复后补齐）</div>
     <div class="messages" id="messages">
+      <div class="earlier" id="earlier" hidden></div>
       <div class="empty" id="empty">还没有消息。<br>游戏里玩家说的话会自动出现在这里。</div>
     </div>
     <button class="jump" id="jump" hidden>回到最新</button>
@@ -145,7 +149,7 @@
       </div>
       <button id="send" disabled>发送</button>
     </div>
-    <div class="hint" id="hint">只读模式：登录后可以发言<span class="count" id="count">0/256</span></div>
+    <div class="hint" id="hint">正在连接服务器…<span class="count" id="count">0/256</span></div>
   </main>
 </div>
 
@@ -157,12 +161,19 @@
   var state = {
     me: null, since: 0, latest: 0, es: null, polling: null, maxLength: 256, loading: false,
     canSpeak: false, avatarUrl: "", guestName: "访客", replyTo: 0, replyName: "", unread: 0,
-    online: false, names: Object.create(null)
+    online: false, names: Object.create(null), minSeq: 0, hasEarlier: false,
+    loadingEarlier: false, cacheSaving: null
   };
   var messages = $("messages"), empty = $("empty"), input = $("input"), sendBtn = $("send"), hint = $("hint");
   var replybar = $("replybar"), replyLabel = $("replyLabel"), jump = $("jump"), offline = $("offline"), count = $("count");
+  var earlier = $("earlier");
+  /** 本设备缓存：服务端裁掉的老消息仍留在本地，按 seq 去重后与线上合并显示。 */
+  var CACHE_KEY = "cc-chat-cache-v1";
+  var CACHE_MAX = 2000;
   /** seq → 节点信息；既用于增量更新（撤回），也用于引用跳转。 */
   var bySeq = new Map();
+  /** seq → 消息本体：**本机缓存的事实来源**，DOM 被裁掉也不影响它（用户要求本地记录不跟着服务端删）。 */
+  var cacheMap = new Map();
 
   // ---------------- 基础设施 ----------------
 
@@ -180,6 +191,57 @@
     var d = new Date(ts);
     var p = function (n) { return (n < 10 ? "0" : "") + n; };
     return p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  /**
+   * 本机缓存：{@code {seq, id, ts, kind, name, uuid, text, deleted, replyTo}} 的数组，按 seq 升序。
+   * 服务端只保留最近 history_size 条，本地这份**不跟着删**——很久没来的人再打开时还能翻到自己见过的老消息。
+   */
+  function readCache() {
+    try {
+      var raw = localStorage.getItem(CACHE_KEY);
+      if (!raw) { return []; }
+      var arr = JSON.parse(raw);
+      return Array.isArray(arr) ? arr.filter(function (m) { return m && typeof m.seq === "number"; }) : [];
+    } catch (e) { return []; }
+  }
+
+  function writeCache() {
+    if (state.cacheSaving) { clearTimeout(state.cacheSaving); }
+    state.cacheSaving = setTimeout(function () {
+      state.cacheSaving = null;
+      try {
+        var arr = [];
+        cacheMap.forEach(function (m) { arr.push(m); });
+        arr.sort(function (a, b) { return a.seq - b.seq; });
+        if (arr.length > CACHE_MAX) { arr = arr.slice(arr.length - CACHE_MAX); }
+        localStorage.setItem(CACHE_KEY, JSON.stringify(arr));
+      } catch (e) { /* 存储满 / 隐私模式：只是没有离线缓存 */ }
+    }, 400);
+  }
+
+  /** 按 seq 把节点插到正确位置（上滑补历史时不能一律 append）。 */
+  function insertNode(el, seq) {
+    var node = messages.lastElementChild;
+    while (node && node !== earlier) {
+      var s = Number(node.getAttribute("data-seq"));
+      if (node.classList.contains("msg") && !isNaN(s) && s > seq) {
+        node = node.previousElementSibling;
+        continue;
+      }
+      break;
+    }
+    if (node && node !== earlier && node.nextSibling) {
+      messages.insertBefore(el, node.nextSibling);
+    } else if (!node) {
+      messages.appendChild(el);
+    } else {
+      messages.insertBefore(el, node.nextElementSibling || null);
+    }
+  }
+
+  function trackRange(seq) {
+    if (!state.minSeq || seq < state.minSeq) { state.minSeq = seq; }
   }
 
   function nearBottom() { return messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80; }
@@ -329,9 +391,11 @@
     wrap.appendChild(body);
     wrap.appendChild(act);
 
-    messages.appendChild(wrap);
-    var node = { el: wrap, body: body, textEl: text, who: who, name: m.name, textValue: m.text, deleted: false, replyTo: m.replyTo || 0 };
+    wrap.setAttribute("data-seq", String(m.seq));
+    insertNode(wrap, m.seq);
+    var node = { el: wrap, body: body, textEl: text, who: who, name: m.name, textValue: m.text, deleted: false, replyTo: m.replyTo || 0, cached: null };
     bySeq.set(m.seq, node);
+    trackRange(m.seq);
     paint(node, m);
     return wrap;
   }
@@ -363,6 +427,18 @@
       if (!q) { return; }
       other.body.replaceChild(quoteNode(m.seq, false), q);
     });
+
+    // 同一条消息可能同时来自「本地缓存」「服务端历史」「SSE」，以最后一次为准落进本地缓存
+    if (m.id || m.ts) {
+      var snapshot = {
+        seq: m.seq, id: m.id || "", ts: m.ts || 0, kind: m.kind || "chat",
+        name: m.name || "", uuid: m.uuid || "", text: m.deleted ? "" : (m.text || ""),
+        deleted: !!m.deleted, replyTo: m.replyTo || 0
+      };
+      node.cached = snapshot;
+      cacheMap.set(m.seq, snapshot);
+      writeCache();
+    }
   }
 
   function upsert(m) {
@@ -377,6 +453,7 @@
 
   function addIncoming(m) {
     var isNew = !bySeq.has(m.seq);
+    trackRange(m.seq);
     // 只看「你现在是不是正盯着底部」：是就自动跟到底，不是就记未读、别抢滚动条
     var stick = nearBottom();
     upsert(m);
@@ -386,12 +463,54 @@
       if (stick) { toBottom(); clearUnread(); } else { bumpUnread(); }
     }
     while (messages.childElementCount > 1100) {
-      var dead = messages.firstElementChild;
-      var deadSeq = null;
-      bySeq.forEach(function (n, seq) { if (n.el === dead) { deadSeq = seq; } });
-      if (deadSeq !== null) { bySeq.delete(deadSeq); }
+      var dead = earlier.nextElementSibling;
+      if (!dead || dead === empty) { break; }
+      var deadSeq = Number(dead.getAttribute("data-seq"));
+      if (!isNaN(deadSeq)) { bySeq.delete(deadSeq); }
       messages.removeChild(dead);
+      // DOM 裁掉最早的一条后，可继续上滑的起点也跟着变
+      var firstMsg = earlier.nextElementSibling;
+      if (firstMsg && firstMsg !== empty) {
+        var s0 = Number(firstMsg.getAttribute("data-seq"));
+        if (!isNaN(s0)) { state.minSeq = s0; }
+      }
     }
+  }
+
+  /** 顶部状态条：还能往上翻就写「上滑加载更早的消息」，翻到头就写「已经是最早的消息」。 */
+  function updateEarlier() {
+    if (!state.hasEarlier) {
+      earlier.hidden = bySeq.size === 0;
+      earlier.className = "earlier";
+      earlier.textContent = bySeq.size ? "已经是最早的消息了（服务端只留最近这些）" : "";
+      return;
+    }
+    earlier.hidden = false;
+    earlier.className = "earlier link";
+    earlier.textContent = state.loadingEarlier ? "正在加载更早的消息…" : "上滑加载更早的消息";
+  }
+
+  /** 往上翻一页：取当前最小 seq 之前的 60 条，插到顶部并保持视觉位置不动。 */
+  function loadEarlier() {
+    if (!state.hasEarlier || state.loadingEarlier) { return; }
+    state.loadingEarlier = true;
+    updateEarlier();
+    var anchorSeq = state.minSeq;
+    var fromBottom = messages.scrollHeight - messages.scrollTop;
+    api("api/messages?before=" + encodeURIComponent(anchorSeq) + "&limit=60")
+      .then(function (j) {
+        // upsert 里的 trackRange 会把 minSeq 压到这一页里最小的 seq，不能再拿 anchorSeq 覆盖回去，
+        // 否则下一次还是问同一个「之前」，翻来翻去都是同一页
+        (j.items || []).forEach(function (m) { upsert(m); });
+        state.hasEarlier = !!j.hasEarlier;
+        // 新内容插在上面，把滚动位置补偿回去，读的人不会突然跳走
+        messages.scrollTop = messages.scrollHeight - fromBottom;
+      })
+      .catch(function () {})
+      .finally(function () {
+        state.loadingEarlier = false;
+        updateEarlier();
+      });
   }
 
   function bumpUnread() {
@@ -450,7 +569,9 @@
         updateCount();
         cancelReply();
         if (j && j.item) { addIncoming(j.item); }
-        setHint(state.me ? "已发送 · 网页发言只在网页里显示，不会进游戏" : "已发送 · 当前以「" + state.guestName + "」身份发言", false);
+        setHint(state.me
+          ? "已发送 · 在线玩家会在游戏聊天框里看到，但不写进服务器控制台"
+          : "已发送 · 以「" + state.guestName + "」身份发言，在线玩家同样能看到", false);
       })
       .catch(function (e) { setHint(e.message, true); })
       .finally(function () { state.loading = false; sendBtn.disabled = !state.canSpeak; });
@@ -476,19 +597,22 @@
     input.disabled = !state.canSpeak;
     sendBtn.disabled = !state.canSpeak;
     input.maxLength = state.maxLength;
-    input.placeholder = logged
+    // 禁言时别再写「Enter 发送」，免得人对着输入框按回车
+    input.placeholder = !state.canSpeak
+      ? "登录后才能发言"
+      : logged
       ? "输入消息，Enter 发送，Shift+Enter 换行"
       : "以「" + state.guestName + "」身份发言，Enter 发送";
     updateCount();
     if (logged) {
       $("whoLine").textContent = "已登录：" + state.me.name;
-      setHint("Enter 发送 · Shift+Enter 换行 · 网页发言只在网页里显示，不会进游戏", false);
+      setHint("Enter 发送 · Shift+Enter 换行 · 发言会同步给游戏内在线玩家，但不写服务器控制台", false);
     } else if (state.canSpeak) {
       $("whoLine").textContent = "未登录 · 以「" + state.guestName + "」身份发言";
       setHint("未登录发言会显示为「" + state.guestName + "」且没有头像 · 登录后显示名称与头像", false);
     } else {
-      $("whoLine").textContent = "只读模式 · 聊天网页与门户共用账号";
-      setHint("只读模式：登录后才能发言", false);
+      $("whoLine").textContent = "只读模式 · 服主关闭了访客发言";
+      setHint("访客发言已关闭：登录后才能发言（看历史不需要登录）", false);
     }
   }
 
@@ -545,7 +669,11 @@
     if (e.key === "Escape" && !replybar.hidden) { e.preventDefault(); cancelReply(); return; }
     if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   });
-  messages.addEventListener("scroll", function () { if (nearBottom()) { clearUnread(); } });
+  messages.addEventListener("scroll", function () {
+    if (nearBottom()) { clearUnread(); }
+    if (messages.scrollTop <= 48) { loadEarlier(); }
+  });
+  earlier.addEventListener("click", function () { if (state.hasEarlier) { loadEarlier(); } });
   window.addEventListener("focus", function () { if (nearBottom()) { clearUnread(); } });
   $("logout").addEventListener("click", function () {
     fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" })
@@ -553,14 +681,28 @@
       .finally(function () { location.reload(); });
   });
 
+  // 先画本机缓存：断网 / 服务端裁掉老消息时也能立刻看到自己见过的内容
+  readCache().forEach(function (m) {
+    cacheMap.set(m.seq, m);
+    upsert(m);
+    state.since = Math.max(state.since, m.seq);
+  });
+  if (bySeq.size) { toBottom(); }
+
   api("api/state").then(function (s) {
     $("online").textContent = "在线 " + s.online;
     $("dot").className = s.online > 0 ? "dot" : "dot off";
     applyMe(s);
-    return api("api/messages?since=0");
+    // 最新一页（页大小由服务端 PAGE_SIZE 决定），与本地缓存按 seq 合并
+    return api("api/messages?limit=" + (s.pageSize || 60));
   }).then(function (j) {
-    j.items.forEach(function (m) { upsert(m); state.since = Math.max(state.since, m.seq); });
+    (j.items || []).forEach(function (m) {
+      upsert(m);
+      state.since = Math.max(state.since, m.seq);
+    });
     state.latest = j.latest;
+    state.hasEarlier = !!j.hasEarlier;
+    updateEarlier();
     toBottom();
     connectStream();
     setInterval(refreshState, 15000);

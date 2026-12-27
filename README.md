@@ -144,6 +144,10 @@ docker run --rm -p 3000:3000 \
 | 未读 | 滚上去看过往消息时新消息不抢滚动条，右下角出现「回到最新 (N)」，点一下回到底并清零 |
 | 断线 | SSE 断开时顶部出现红色横幅并把在线点变红，同时开 3 秒轮询兜底补拉；恢复后横幅自动消失并补齐这段时间的消息 |
 | 字数 | 输入区右下角 `已输入/上限`，到上限变黄；上限来自 `/api/state` 的 `maxLength` |
+| 上滑看更早 | 滚到顶部出现「上滑加载更早的消息」（也可点它），一次往前取 60 条（`api/messages?before=<最小 seq>&limit=60`）插到顶部，并按 `scrollHeight` 差值补偿滚动位置——正在读的人不会被顶走。翻到头显示「已经是最早的消息了（服务端只留最近这些）」 |
+| 本地缓存 | 见过的消息按 `seq` 存进 `localStorage` 的 `cc-chat-cache-v1`（最多 2000 条）。服务端只留最近 `history_size` 条并会裁掉旧的，但**本地缓存不跟着删**；下次打开先画本地缓存，再并服务端最新一页，按 `seq` 有序插入、重复的只更新不重排，所以隔很久再登录顺序也不会乱 |
+| 游客发言 | 由模组端 `allow_guest_send` 决定：开着时未登录也能以「访客」身份发言（输入框提示「以「访客」身份发言」）；关着时输入框禁用、占位文字变「登录后才能发言」，顶部写「只读模式 · 服主关闭了访客发言」。看历史永远不需要登录 |
+| 发言去向 | 输入框下方的提示写明「发言会同步给游戏内在线玩家，但不写服务器控制台」——网页发言会进游戏里在线玩家的聊天框，只是日志里看不到 |
 
 所有正文、名字、引用摘要都用 `textContent` / `createTextNode` 渲染，不拼 HTML；`@` 高亮只把匹配片段切成 `span`，不会把消息当富文本执行。
 
@@ -175,6 +179,14 @@ explanatory card. With the backend configured but unreachable the code is `backe
 
 The chatroom page carries the chat interactions itself: quoting (↩ on a message, `replyTo` on send, quote blocks that jump back and grey out when the target is recalled), `@name` highlighting, recall rendering, unread counter with a "jump to latest" pill, a disconnect banner with SSE reconnect plus polling fallback, and a character counter — all rendered via `textContent`.
 
+Chat history is paged from the top: reaching the top of the list (or clicking the sentinel) loads 60 older messages
+(`/chat/api/messages?before=<min seq>&limit=60`), inserts them in `seq` order and compensates the scroll offset so
+the reader stays put. Messages the browser has already seen are cached in `localStorage` (`cc-chat-cache-v1`, up to
+2000 entries) and survive the server trimming its own history, so coming back after a long absence still shows a
+correctly ordered log. Messages sent from the web are delivered to players who are online **at that moment** (their
+client chat box), but never to the server console; the mod's `allow_guest_send` switch decides whether signed-out
+visitors may speak as "访客".
+
 It is **not** a second backend: accounts, sessions and chat history stay in the mod (`caihongcity_portal`), which owns
 the single port 8890. Config via flags (`--port`, `--host`, `--backend`, `--portal-dir`, `--chatroom-dir`) or the
 matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env vars. Behind nginx, disable
@@ -183,6 +195,8 @@ matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env var
 MIT licensed. Default branch `main`, direct commits, no pull requests.
 
 ## 变更记录
+
+- 2026-12-27：**聊天页加上本地缓存与上滑分页**（配合模组端「记录只留最近 N 条、网页发言进在线玩家聊天框」的新口径）。新增顶部哨兵 `#earlier`：滚到顶或点它往前翻 60 条，插入后用 `scrollHeight` 差值补偿滚动位置，翻到头显示「已经是最早的消息了（服务端只留最近这些）」；`insertNode` 按 `data-seq` 有序插入，SSE 新消息、历史页、缓存三路合并后都严格升序、不重复。新增 `localStorage` 缓存 `cc-chat-cache-v1`（最多 2000 条，`cacheMap` 与 DOM 解耦，DOM 裁到 1100 条也不影响缓存），服务端裁掉的旧消息在本地仍在。文案改口径：发言「会同步给游戏内在线玩家，但不写服务器控制台」，游客开关关闭时输入框占位改「登录后才能发言」、顶部写「只读模式」。修掉 `loadEarlier` 里用 `anchorSeq` 覆盖 `minSeq` 的 bug——那会让每次「上滑」都问同一个 `before`，翻来翻去都是同一页（实测连翻三次停在 120 条不动）。实测（Chromium + CDP）：空缓存首屏 60 条 → 连翻两页 60→120→155（服务端最早 #130）全程升序无重复；把服务端 `history_size` 收到 30 条并灌 120 条后刷新页面，本地仍显示 155 条已见消息、顺序正确；游客开关两态文案与禁用状态正确。
 
 - 2026-12-27：**新增找回账号与设备管理界面**（配合模组端 P2/P3）。`portal/login.html`：新增「忘记密码？用恢复码或管理员重置码找回」折叠区（两套表单分别打 `/api/recover` 与 `/api/reset`），并新增**恢复码一次性展示卡**——`/api/pair`、`/api/recover`、`/api/reset` 成功都会返回 `recoveryCode`，卡片显示 12 位码 + 「复制」（`navigator.clipboard`，非安全上下文回落到 `execCommand`），点「我已抄好，进入大厅」才继续跳转，避免一闪而过。新增 `portal/sessions.html`（路由 `/sessions`）：登录设备列表按 UA 压成「Chrome · Linux」「浏览器 · iOS」这类人话，显示来源 IP、最近活跃相对时间、到期日期，当前这台带绿色角标且不能踢，其它每台一个「退出这台」，底部「退出其它所有设备」；未登录跳提示、后端不可达显示离线卡。大厅用户卡新增「登录设备」按钮。实测（Chromium + CDP，测试服 8890 + 本服务 3142）：找回 → 恢复码卡 → 「我已抄好」→ 大厅出现按钮 → `/sessions` 两台 → 点「退出这台」后剩 1 台。
 
