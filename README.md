@@ -6,6 +6,10 @@
 - 分工：**模组是数据后端**（账号、会话、聊天记录、游戏内镜像），**本仓库是表现层 + 网页入口**
 - 许可：MIT；默认分支 `main`（直接提交，不走 PR）
 
+## 一键安装（Windows / Linux / macOS）
+
+不想手动建目录、解压、写脚本的话，用仓库里的安装程序：双击 `dist/CaihongCityWebSetup-windows-amd64.exe`（其它平台见 `installer/README.md`），在向导里选**游戏服务端根目录**、勾选「网页服务端 / 网页接口模组」，它会下载对应文件并在根目录生成可双击的 `启动彩虹市网页.cmd`。源代码与四个平台的成品都在 `installer/` 与 `dist/` 下。
+
 ## 跑起来
 
 零依赖，只需要 Node.js ≥ 18（不用 `npm install`）：
@@ -130,6 +134,9 @@ docker run --rm -p 3000:3000 \
 | `portal/portal-api.js` | `window.CaihongPortal` | 页面里调 `addLink`/`addButton`/`state` |
 | `chatroom/index.html` | 聊天室 `/chat/` | 本仓库自有，模组端只有 `/chat/api/*` |
 | `chatroom/custom.css` | 聊天室样式 | 只作用于 `chatroom/index.html` |
+| `ui/cc-ui.js` | 全站自制弹窗与下拉 | 宿主按 `/assets/cc-ui.js` 发给页面；模组端线路图两页内联的是同一份 |
+| `installer/` | 安装程序源码（Go） | 向导页就是一份普通 HTML，装完写启动脚本 |
+| `dist/` | 安装程序成品 | Windows `.exe` + Linux / macOS 可执行文件 |
 
 规则：两份 `custom.css` 不共用（`portal/custom.css` 只作用于 `cc-page-*` 的门户页，`chatroom/custom.css` 只作用于聊天室）。
 
@@ -164,6 +171,10 @@ docker run --rm -p 3000:3000 \
 
 This repo is the **web front-end** for a CaihongCity dedicated server: the portal pages (`portal/`), the chatroom
 page and its stylesheet (`chatroom/`), plus a zero-dependency Node.js host that actually serves them.
+
+`dist/CaihongCityWebSetup-windows-amd64.exe` is a one-click installer (Go, GUI subsystem, no console window): double-click
+it, pick the game server root, tick "web server" and/or "portal mod", and it downloads both, drops them in place and
+writes a `启动彩虹市网页.cmd` launcher. Same binary is cross-built for Linux and macOS; source lives in `installer/`.
 
 ```bash
 npm start                      # http://0.0.0.0:3000, proxying to http://127.0.0.1:8890
@@ -212,6 +223,8 @@ matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env var
 MIT licensed. Default branch `main`, direct commits, no pull requests.
 
 ## 变更记录
+
+- 2026-12-27：**新增「彩虹市网页安装程序」**（`installer/` 源码 + `dist/` 成品）。Go 单文件程序，交叉编译出 Windows GUI 子系统的 `.exe`（双击不弹黑窗，`-H windowsgui`）与 Linux / macOS 可执行文件；双击后起一个只监听 `127.0.0.1` 的宿主并用默认浏览器打开向导，向导页同样是彩虹市的深色样式、不含任何原生 `alert` / `confirm` / 下拉。向导流程：选游戏服务端根目录（Windows PowerShell `FolderBrowserDialog`、macOS `osascript choose folder`、Linux `zenity`/`kdialog`，都没有则提示手填）→ 勾「网页服务端 / 网页接口模组」→ 点「确定」走 SSE 流式日志：网页服务端从本仓库 `main` 的 zip 解到 `<根>/caihongcity-web/`（自动剥掉 GitHub 的 `<repo>-main/` 顶层、防目录穿越、旧目录先改名成 `caihongcity-web.bak-<时间>` 再装），模组 jar 自动取 GitHub 目录接口里最新的构建产物（限流时退回仓库里的兜底地址）放进 `<根>/mods/`；最后在根目录写 `启动彩虹市网页.cmd`（`node server.mjs --port 3000 --backend http://127.0.0.1:8890`）与 `start-caihong-web.sh`。`--web-url` / `--mod-url` 支持指向本地文件做离线安装，`--dir` 预填目录，页面 30 分钟无人访问自动退出。实测（Linux 成品 + 无头浏览器 CDP，起 3157）：向导页文案与默认目录正确，点「确定」后 12 行日志流式到达、生成 `caihongcity-web/`（17 个文件）+ `mods/caihongcity-portal-0.1.0.jar`（203.9 KB）+ 两个脚本，用生成的 `start-caihong-web.sh` 起服 `/`、`/chat/` 均 200 且与模组端联通（模组没起时正确回 `backend_unreachable`）；重复安装把旧目录改名成 `caihongcity-web.bak-20261227-124926`；不存在的目录正确回 `failed` 一句「这个路径不是一个存在的文件夹」。exe 已校验 PE 为 x86-64 / 子系统 2（GUI）。
 
 - 2026-12-27：**只有网页端时的三条提示语 + 全站禁原生 alert / confirm / 下拉**。`server.mjs` 新增 `--guest-send on|off`（默认 `off`）与 `503` 体里的 `guestSend` 字段——纯网页端问不到模组的 `allow_guest_send`，只能由服主自己声明；新增静态路由 `/assets/cc-ui.js`，并给 `/`、`/lobby`、`/login`、`/verify`、`/sessions`、`/chat/` 注入这份组件。新增 `ui/cc-ui.js`：自制弹窗（`ccUI.alert` / `ccUI.confirm`，Promise、Escape/Enter/Tab、点遮罩取消）与自制下拉（原生 `select` 留在 DOM 里当数据源、叠在按钮下面，按钮宽度照它的自然宽度画，选项在展开时重读，选中写回 `.value` 并派发 `input`+`change`，`MutationObserver` 接住动态插入）。配色只认页面自己声明的主题（`data-cc-theme="light"` / `data-theme`），不继承正文色变量——否则深色页会借到浅色正文色、文字发灰。`login.html`：`no_backend` / `backend_unreachable` 时不再收起表单（收起就没法「试着登录」），四个表单提交一律 `preventDefault` 后弹「服务器未配置游戏接口，请联系服务器管理员解决」，卡片里同步写同一句。`chatroom/index.html`：`api()` 把 `code` 挂到 `Error.data` 上，命中 `no_backend` / `backend_unreachable` 走 `offlineChat()`——按 `guestSend` 显示「服务器未配置游戏接口，您只能通过访客身份发言」或「…您无法发言，只能查看历史信息」，输入框与发送键禁用、登录/退出按钮隐藏、字数计数隐藏。实测（Chromium + CDP，两个纯网页端实例 3143 `--guest-send on` / 3144 `off`）：登录页点「登录」弹出深色自制弹窗且文案逐字一致；3143 聊天页顶部「只有网页端 · 访客可发言」+ 那句访客文案，3144 为「只读」+ 无法发言文案，两态输入框都是 `disabled`。
 

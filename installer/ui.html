@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-cc-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>彩虹市网页安装程序</title>
+<style>
+  :root{
+    --bg:#0d1119; --panel:#151a25; --panel2:#1b2130; --text:#e9eef8; --muted:#98a4b9;
+    --line:rgba(255,255,255,.1); --accent:#5b9cff; --ok:#3ecf8e; --bad:#e2564d;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:radial-gradient(900px 420px at 50% -10%, #1d2b47 0%, var(--bg) 60%) no-repeat, var(--bg);
+    color:var(--text);font:14px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    display:flex;align-items:flex-start;justify-content:center;padding:34px 16px 60px;
+  }
+  .wrap{width:min(680px,100%)}
+  h1{margin:0 0 6px;font-size:22px;letter-spacing:.3px}
+  .sub{color:var(--muted);margin:0 0 22px;font-size:13.5px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:14px;
+        box-shadow:0 18px 48px rgba(0,0,0,.35)}
+  .card h2{margin:0 0 4px;font-size:14px;font-weight:700}
+  .card .tip{color:var(--muted);font-size:12.5px;margin:0 0 12px}
+  .row{display:flex;gap:8px}
+  input[type=text]{
+    flex:1;min-width:0;background:var(--panel2);border:1px solid var(--line);border-radius:10px;
+    color:var(--text);font:inherit;padding:9px 11px;outline:none
+  }
+  input[type=text]:focus{border-color:var(--accent)}
+  button{
+    appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);
+    border-radius:10px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap
+  }
+  button:hover{background:#232b3c}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  button.primary{background:var(--accent);border-color:transparent;color:#08111f}
+  button.primary:hover{filter:brightness(1.06)}
+  button.ghost{background:transparent}
+  .opt{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--line);
+       border-radius:12px;background:var(--panel2);cursor:pointer;transition:border-color .15s,background .15s}
+  .opt + .opt{margin-top:10px}
+  .opt:hover{border-color:rgba(91,156,255,.5)}
+  .opt.on{border-color:var(--accent);background:rgba(91,156,255,.1)}
+  .opt input{margin:2px 0 0;width:17px;height:17px;accent-color:var(--accent);cursor:pointer}
+  .opt .name{display:block;font-weight:600}
+  .opt .desc{display:block;color:var(--muted);font-size:12.5px;margin-top:3px}
+  .opt code{background:rgba(255,255,255,.07);border-radius:5px;padding:1px 5px;font-size:12px}
+  .msg{margin-top:10px;font-size:13px;min-height:20px}
+  .msg.bad{color:var(--bad)}
+  .msg.ok{color:var(--ok)}
+  .actions{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+  #logCard{display:none}
+  .log{background:#0b0f16;border:1px solid var(--line);border-radius:12px;padding:12px;
+       font:12.5px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+       max-height:280px;overflow:auto;white-space:pre-wrap;word-break:break-all;color:#c7d2e4;
+       scrollbar-color:#2a3346 #0b0f16;scrollbar-width:thin}
+  .log .ok{color:var(--ok)}
+  .log .bad{color:var(--bad)}
+  .done{display:none}
+  .done h2{color:var(--ok)}
+  .path{background:#0b0f16;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;
+        font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all}
+  .note{color:var(--muted);font-size:12.5px}
+  .foot{color:var(--muted);font-size:12px;text-align:center;margin-top:18px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>欢迎安装彩虹市网页服务端</h1>
+  <p class="sub">两步就好：选游戏服务端根目录 → 勾要装的东西。装完会在这里生成能双击的启动脚本。</p>
+
+  <div class="card" id="formCard">
+    <h2>1. 游戏服务端根目录</h2>
+    <p class="tip">就是有 <code>mods</code> 文件夹的那一层（开着服务器选目录不会影响正在跑的服）。</p>
+    <div class="row">
+      <input type="text" id="dir" placeholder="例如 D:\mc\server" spellcheck="false">
+      <button id="pick">选择…</button>
+    </div>
+    <div class="msg" id="dirMsg"></div>
+  </div>
+
+  <div class="card">
+    <h2>2. 要装什么</h2>
+    <p class="tip">两项都要装时，网页与游戏就是完整形态（能登录、能聊天）。</p>
+    <label class="opt on" id="optWeb">
+      <input type="checkbox" id="web" checked>
+      <span>
+        <span class="name">网页服务端</span>
+        <span class="desc">门户、登录页、聊天室与地图入口，下载到 <code id="webDir">caihongcity-web</code>，用 Node.js 跑。</span>
+      </span>
+    </label>
+    <label class="opt on" id="optMod">
+      <input type="checkbox" id="mod" checked>
+      <span>
+        <span class="name">网页接口模组</span>
+        <span class="desc">Fabric 服务端模组 <code id="modFile">caihongcity-portal-0.1.0.jar</code>，放进 <code>mods</code>；账号、会话、聊天记录都由它提供。</span>
+      </span>
+    </label>
+    <div class="actions">
+      <button class="primary" id="go">确定</button>
+    </div>
+  </div>
+
+  <div class="card" id="logCard">
+    <h2>正在安装</h2>
+    <p class="tip" id="logTip">正在下载，别关这个页面。</p>
+    <div class="log" id="log"></div>
+  </div>
+
+  <div class="card done" id="doneCard">
+    <h2>✓ 装好了</h2>
+    <div class="note">已安装到：</div>
+    <div class="path" id="doneDir"></div>
+    <div class="note">双击这个脚本就能启动网页服务端（需要先装 Node.js 18+）：</div>
+    <div class="path" id="doneScripts"></div>
+    <div class="note" id="doneNote"></div>
+    <div class="actions">
+      <button class="primary" id="close">关闭安装程序</button>
+    </div>
+  </div>
+
+  <p class="foot">彩虹市 · 网页安装程序</p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  const $ = (id) => document.getElementById(id);
+  const state = { env: null, busy: false };
+
+  function msg(el, text, kind) {
+    el.textContent = text || "";
+    el.className = "msg" + (kind ? " " + kind : "");
+  }
+
+  function syncOpts() {
+    $("optWeb").classList.toggle("on", $("web").checked);
+    $("optMod").classList.toggle("on", $("mod").checked);
+  }
+  $("web").addEventListener("change", syncOpts);
+  $("mod").addEventListener("change", syncOpts);
+
+  // 环境：默认目录、能不能弹系统文件夹选择框、有没有 Node.js
+  fetch("api/env").then((r) => r.json()).then((env) => {
+    state.env = env;
+    if (env.defaultDir) { $("dir").value = env.defaultDir; }
+    if (env.webDir) { $("webDir").textContent = env.webDir; }
+    if (env.modFile) { $("modFile").textContent = env.modFile; }
+    if (!env.pickable) { $("pick").title = env.pickHint || ""; }
+    if (!env.nodeFound) {
+      msg($("dirMsg"), "没找到 Node.js：网页服务端装好后需要先装 Node.js 18+ 才能启动（装模组不受影响）。", "bad");
+    }
+  }).catch((e) => msg($("dirMsg"), "读不到环境信息：" + e.message, "bad"));
+
+  $("pick").addEventListener("click", async () => {
+    const btn = $("pick");
+    btn.disabled = true;
+    try {
+      const r = await fetch("api/pick", { method: "POST" });
+      const j = await r.json();
+      if (j.ok && j.path) { $("dir").value = j.path; msg($("dirMsg"), ""); }
+      else if (j.canceled) { /* 用户自己取消了，什么都不说 */ }
+      else { msg($("dirMsg"), j.error || "选不了目录，请手动粘贴路径", "bad"); }
+    } catch (e) {
+      msg($("dirMsg"), "选目录失败：" + e.message, "bad");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  /** 逐行消费 SSE：EventSource 只支持 GET，安装是 POST，所以自己读流 */
+  async function readSSE(resp, onEvent) {
+    const reader = resp.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) { break; }
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i);
+        buf = buf.slice(i + 2);
+        let event = "message";
+        const data = [];
+        chunk.split("\n").forEach((line) => {
+          if (line.startsWith("event: ")) { event = line.slice(7).trim(); }
+          else if (line.startsWith("data: ")) { data.push(line.slice(6)); }
+        });
+        if (data.length) { onEvent(event, JSON.parse(data.join("\n"))); }
+      }
+    }
+  }
+
+  function logLine(text, kind) {
+    const box = $("log");
+    const div = document.createElement("div");
+    div.textContent = text;
+    if (kind) { div.className = kind; }
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  $("go").addEventListener("click", async () => {
+    if (state.busy) { return; }
+    const dir = $("dir").value.trim();
+    const web = $("web").checked;
+    const mod = $("mod").checked;
+    if (!dir) { msg($("dirMsg"), "请先选游戏服务端根目录", "bad"); return; }
+    if (!web && !mod) { msg($("dirMsg"), "至少勾一项要安装的内容", "bad"); return; }
+
+    state.busy = true;
+    $("go").disabled = true;
+    $("go").textContent = "安装中…";
+    msg($("dirMsg"), "");
+    $("logCard").style.display = "block";
+    $("log").textContent = "";
+    $("logCard").scrollIntoView({ block: "nearest" });
+
+    try {
+      const resp = await fetch("api/install", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dir: dir, web: web, mod: mod })
+      });
+      if (!resp.ok || !resp.body) {
+        const text = await resp.text();
+        throw new Error(text || ("HTTP " + resp.status));
+      }
+      await readSSE(resp, (event, data) => {
+        if (event === "log") { logLine(data.line); return; }
+        if (event === "failed") {
+          logLine("✗ " + (data.error || "安装失败"), "bad");
+          $("logTip").textContent = "安装没成功，按上面那句提示处理后可以再点一次「确定」。";
+          return;
+        }
+        if (event === "done") {
+          $("logTip").textContent = "完成。";
+          $("doneDir").textContent = data.dir || dir;
+          const scripts = (data.scripts || []).map((p) => p.split(/[\\/]/).pop());
+          $("doneScripts").textContent = scripts.length ? scripts.join("    ") : "（只装了模组，不需要启动脚本）";
+          $("doneNote").textContent = web
+            ? "脚本默认连 127.0.0.1:8890 的模组。只想跑网页、不要登录和聊天，就把脚本里的 --backend 那段删掉再启动。"
+            : "模组已放进 mods，重启游戏服务端即生效。";
+          $("formCard").style.display = "none";
+          $("doneCard").style.display = "block";
+          $("doneCard").scrollIntoView({ block: "nearest" });
+        }
+      });
+    } catch (e) {
+      logLine("✗ " + e.message, "bad");
+      $("logTip").textContent = "安装没成功。";
+    } finally {
+      state.busy = false;
+      $("go").disabled = false;
+      $("go").textContent = "确定";
+    }
+  });
+
+  $("close").addEventListener("click", () => {
+    fetch("api/quit", { method: "POST" }).catch(() => {});
+    document.body.innerHTML =
+      '<div class="wrap"><div class="card"><h2>已经退出</h2>' +
+      '<p class="note">安装程序已关闭，这个页面可以直接关掉。</p></div></div>';
+  });
+})();
+</script>
+</body>
+</html>
