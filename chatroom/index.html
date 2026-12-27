@@ -31,29 +31,63 @@
   .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px rgba(76,195,138,.7)}
   .dot.off{background:var(--danger);box-shadow:none}
 
-  .board{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--board-bg);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
-  .messages{flex:1;overflow:auto;padding:16px 16px 8px;display:flex;flex-direction:column;gap:10px;scroll-behavior:smooth}
+  .board{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--board-bg);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;position:relative}
+  .messages{flex:1;overflow:auto;padding:16px 16px 8px;display:flex;flex-direction:column;gap:10px}  /* 不用 smooth：程序化 scrollTop 会变成动画，未读计数与「回到底部」会互相打架 */
   .messages::-webkit-scrollbar{width:8px}
   .messages::-webkit-scrollbar-thumb{background:#2b3340;border-radius:8px}
   .empty{margin:auto;color:var(--muted);text-align:center;font-size:13px;line-height:1.9}
-  .msg{max-width:86%;padding:9px 12px;border-radius:12px;background:var(--panel-2);border:1px solid var(--line);overflow-wrap:anywhere;display:flex;gap:9px;align-items:flex-start}
+
+  .msg{max-width:86%;padding:9px 12px;border-radius:12px;background:var(--panel-2);border:1px solid var(--line);overflow-wrap:anywhere;display:flex;gap:9px;align-items:flex-start;position:relative;transition:border-color .18s}
   .msg .body{min-width:0;flex:1}
   .av{width:32px;height:32px;border-radius:8px;flex:none;background:var(--av-bg);border:1px solid var(--line);object-fit:cover;display:block}
   .av.fallback{display:grid;place-items:center;font-size:13px;font-weight:650;color:#9fb2cc;text-transform:uppercase;line-height:1}
   .msg.self .av{order:2}
   .msg.self .body{order:1}
   .msg .who{font-size:12px;color:var(--muted);margin-bottom:3px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-  .msg .who b{color:#cdd6e4;font-weight:600}
+  .msg .who b{color:#cdd6e4;font-weight:600;cursor:pointer}
+  .msg .who b:hover{color:#fff;text-decoration:underline dotted}
   .msg .text{white-space:pre-wrap}
   .msg.self{align-self:flex-end;background:linear-gradient(180deg,#1d2f4d,#1a2740);border-color:#2b4468}
   .msg.self .who{justify-content:flex-end}
   .badge{font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(91,156,255,.14);color:#9cc0ff;border:1px solid rgba(91,156,255,.25)}
   .badge.web{background:rgba(139,108,255,.14);color:#c3b2ff;border-color:rgba(139,108,255,.28)}
+  .badge.me{background:rgba(76,195,138,.14);color:#8fe0b8;border-color:rgba(76,195,138,.28)}
   .time{font-size:11px;color:#6b7484}
+  .seq{font-size:10.5px;color:#4d5666;opacity:0;transition:opacity .15s}
+  .msg:hover .seq{opacity:1}
 
-  .composer{border-top:1px solid var(--line);padding:10px 12px;display:flex;gap:10px;align-items:flex-end;background:var(--composer-bg)}
+  /* 引用：消息内的小块 + 输入框上方的引用条 */
+  .quote{font-size:12px;color:var(--muted);border-left:2px solid #3a4a63;padding:1px 0 1px 8px;margin-bottom:5px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .quote:hover{color:#a9b8cf}
+  .quote b{color:#93a6c2;font-weight:600}
+  .quote.gone{color:#6b7484;cursor:default;border-left-color:#3a3f49}
+  .msg.flash{animation:flash 1.1s ease}
+  @keyframes flash{0%{border-color:var(--accent);box-shadow:0 0 0 3px rgba(91,156,255,.18)}100%{}}
+
+  /* 撤回 */
+  .msg.recalled .text{color:#6b7484;font-style:italic}
+  .msg.recalled{background:transparent;border-style:dashed}
+  .msg.recalled.self{background:transparent}
+
+  /* @ 提到 */
+  .mention{color:#9cc0ff;background:rgba(91,156,255,.12);border-radius:5px;padding:0 3px}
+
+  /* 每条消息右侧的回复按钮 */
+  .act{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:8px;padding:0 7px;height:24px;line-height:22px;font-size:12px;cursor:pointer;opacity:0;transition:opacity .15s;flex:none;align-self:center}
+  .msg:hover .act,.msg .act:focus{opacity:1}
+  .msg.recalled .act{display:none}
+  @media (hover:none){.act{opacity:.6}}
+
+  .composer{border-top:1px solid var(--line);padding:10px 12px;display:flex;gap:10px;align-items:flex-end;background:var(--composer-bg);flex-wrap:wrap}
+  .composer .field{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+  .replybar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);background:rgba(91,156,255,.09);border:1px solid rgba(91,156,255,.22);border-radius:9px;padding:5px 8px}
+  .replybar[hidden]{display:none}
+  .replybar span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .replybar b{color:#9cc0ff;font-weight:600}
+  .replybar button{background:transparent;border:0;color:var(--muted);cursor:pointer;font-size:15px;line-height:1;padding:2px 4px;border-radius:6px}
+  .replybar button:hover{color:var(--text);background:rgba(255,255,255,.06)}
   textarea{
-    flex:1;resize:none;min-height:42px;max-height:130px;padding:10px 12px;border-radius:11px;
+    width:100%;resize:none;min-height:42px;max-height:130px;padding:10px 12px;border-radius:11px;
     background:var(--input-bg);border:1px solid var(--line);color:var(--input-text);font:inherit;outline:none;
   }
   textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(91,156,255,.12)}
@@ -65,17 +99,15 @@
   button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);font-weight:500;padding:6px 10px;border-radius:999px;font-size:12px}
   .hint{font-size:12px;color:var(--muted);padding:8px 14px;border-top:1px solid var(--line);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .hint.err{color:var(--danger)}
+  .hint .count{margin-left:auto;font-variant-numeric:tabular-nums;color:#6b7484}
+  .hint .count.warn{color:var(--warn)}
 
-  .login{position:fixed;inset:0;background:rgba(8,10,14,.72);backdrop-filter:blur(6px);display:grid;place-items:center;padding:20px;z-index:10}
-  .login[hidden]{display:none}
-  .card{width:min(420px,100%);background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px}
-  .card h2{margin:0 0 6px;font-size:18px}
-  .card p{margin:0 0 16px;color:var(--muted);font-size:13px;line-height:1.7}
-  .card input{width:100%;padding:12px 14px;border-radius:11px;border:1px solid var(--line);background:var(--input-bg);color:var(--input-text);font:inherit;outline:none}
-  .card input:focus{border-color:#35507a;box-shadow:0 0 0 3px rgba(91,156,255,.12)}
-  .card .row{display:flex;gap:10px;margin-top:14px}
-  .card .row button{flex:1}
-  .err{color:var(--danger);font-size:12.5px;min-height:18px;margin-top:10px}
+  /* 未读 / 断线 */
+  .jump{position:absolute;right:16px;bottom:14px;border-radius:999px;padding:7px 14px;font-size:12px;background:var(--accent);color:#08111f;font-weight:650;box-shadow:0 6px 20px rgba(0,0,0,.45);z-index:3}
+  .jump[hidden]{display:none}
+  .offline{position:absolute;left:0;right:0;top:0;padding:7px 14px;font-size:12px;text-align:center;background:rgba(239,107,107,.14);color:#ffb3b3;border-bottom:1px solid rgba(239,107,107,.3);z-index:2}
+  .offline[hidden]{display:none}
+
   @media (max-width:560px){
     .app{padding:10px 10px 8px}
     .msg{max-width:94%}
@@ -98,30 +130,23 @@
   </header>
 
   <main class="board">
+    <div class="offline" id="offline" hidden>连接已断开，正在重连…（这期间收到的消息会在恢复后补齐）</div>
     <div class="messages" id="messages">
       <div class="empty" id="empty">还没有消息。<br>游戏里玩家说的话会自动出现在这里。</div>
     </div>
-    <div class="hint" id="hint">只读模式：登录后可以发言</div>
+    <button class="jump" id="jump" hidden>回到最新</button>
     <div class="composer">
-      <textarea id="input" rows="1" placeholder="登录后在这里输入消息，Enter 发送，Shift+Enter 换行" disabled></textarea>
+      <div class="field">
+        <div class="replybar" id="replybar" hidden>
+          <span id="replyLabel"></span>
+          <button id="replyCancel" title="取消引用（Esc）" aria-label="取消引用">×</button>
+        </div>
+        <textarea id="input" rows="1" placeholder="输入消息，Enter 发送，Shift+Enter 换行" disabled></textarea>
+      </div>
       <button id="send" disabled>发送</button>
     </div>
+    <div class="hint" id="hint">只读模式：登录后可以发言<span class="count" id="count">0/256</span></div>
   </main>
-</div>
-
-<div class="login" id="login" hidden>
-  <div class="card">
-    <h2>填写昵称</h2>
-    <p>服务器没装网页门户，这里只用一个昵称标识自己，不做身份校验。昵称会显示在你说的话前面。</p>
-    <input id="nick" maxlength="16" autocomplete="nickname" placeholder="例如 Edward" spellcheck="false">
-    <div class="err" id="loginErr"></div>
-    <div class="row">
-      <button id="nickBtn">进入聊天室</button>
-    </div>
-    <div class="row">
-      <button class="ghost" id="later" style="flex:1">先随便看看</button>
-    </div>
-  </div>
 </div>
 
 <script>
@@ -129,8 +154,17 @@
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
   var prefix = location.pathname.endsWith("/") ? location.pathname : location.pathname + "/";
-  var state = { me: null, since: 0, latest: 0, es: null, polling: null, maxLength: 256, loading: false, mode: "portal", loginUrl: "", canSpeak: false, avatarUrl: "", guestName: "访客" };
+  var state = {
+    me: null, since: 0, latest: 0, es: null, polling: null, maxLength: 256, loading: false,
+    canSpeak: false, avatarUrl: "", guestName: "访客", replyTo: 0, replyName: "", unread: 0,
+    online: false, names: Object.create(null)
+  };
   var messages = $("messages"), empty = $("empty"), input = $("input"), sendBtn = $("send"), hint = $("hint");
+  var replybar = $("replybar"), replyLabel = $("replyLabel"), jump = $("jump"), offline = $("offline"), count = $("count");
+  /** seq → 节点信息；既用于增量更新（撤回），也用于引用跳转。 */
+  var bySeq = new Map();
+
+  // ---------------- 基础设施 ----------------
 
   function api(path, opts) {
     return fetch(prefix + path, Object.assign({ credentials: "same-origin", headers: { "Content-Type": "application/json" } }, opts || {}))
@@ -149,7 +183,15 @@
   }
 
   function nearBottom() { return messages.scrollHeight - messages.scrollTop - messages.clientHeight < 80; }
-  function scrollBottom(force) { if (force || nearBottom()) { messages.scrollTop = messages.scrollHeight; } }
+  function toBottom() { messages.scrollTop = messages.scrollHeight; }
+
+  function setHint(text, isErr) {
+    hint.textContent = text;
+    hint.className = isErr ? "hint err" : "hint";
+    hint.appendChild(count);
+  }
+
+  // ---------------- 渲染 ----------------
 
   function fallbackAvatar(m) {
     var d = document.createElement("div");
@@ -171,17 +213,88 @@
     return img;
   }
 
-  function addMessage(m, animate) {
+  /** 正文里把 @某人 包成 span——全部走 createTextNode，不拼 HTML。 */
+  var MENTION = /@([0-9A-Za-z_\u00a1-\u4dbf\u4e00-\u9fff]{1,16})/g;
+  function renderText(text, target) {
+    var last = 0, m;
+    MENTION.lastIndex = 0;
+    while ((m = MENTION.exec(text)) !== null) {
+      if (m.index > last) { target.appendChild(document.createTextNode(text.slice(last, m.index))); }
+      var span = document.createElement("span");
+      span.className = "mention";
+      span.textContent = m[0];
+      target.appendChild(span);
+      last = m.index + m[0].length;
+    }
+    if (last < text.length) { target.appendChild(document.createTextNode(text.slice(last))); }
+  }
+
+  /** 头部里的名字：点一下把 @名字 插到输入框。 */
+  function nameNode(name) {
+    var b = document.createElement("b");
+    b.textContent = name || "未知";
+    b.title = "点击 @ 他";
+    b.addEventListener("click", function () {
+      if (!state.canSpeak) { return; }
+      var tag = "@" + (name || "");
+      var v = input.value;
+      input.value = (v && !/\s$/.test(v) ? v + " " : v) + tag + " ";
+      input.focus();
+      updateCount();
+    });
+    return b;
+  }
+
+  function quoteNode(replyTo, mine) {
+    var target = bySeq.get(replyTo);
+    var box = document.createElement("div");
+    box.className = "quote";
+    if (!target) {
+      box.className += " gone";
+      box.textContent = "原消息 #" + replyTo + " 不在当前历史里";
+      return box;
+    }
+    var head = document.createElement("b");
+    head.textContent = "#" + replyTo + " " + (target.name || "未知") + "：";
+    box.appendChild(head);
+    if (target.deleted) {
+      box.className += " gone";
+      box.appendChild(document.createTextNode("该消息已被撤回"));
+    } else {
+      var t = target.textValue || "";
+      box.appendChild(document.createTextNode(t.length > 60 ? t.slice(0, 60) + "…" : t));
+      box.addEventListener("click", function () { jumpTo(replyTo); });
+    }
+    if (mine) { box.style.borderLeftColor = "#4a6a9c"; }
+    return box;
+  }
+
+  function jumpTo(seq) {
+    var target = bySeq.get(seq);
+    if (!target || !target.el) { return; }
+    target.el.scrollIntoView({ block: "center", behavior: "smooth" });
+    target.el.classList.remove("flash");
+    void target.el.offsetWidth;
+    target.el.classList.add("flash");
+  }
+
+  /** 新建一条消息节点。 */
+  function buildMessage(m) {
     if (empty && empty.parentNode) { empty.parentNode.removeChild(empty); }
+
     var wrap = document.createElement("div");
     wrap.className = "msg";
     if (state.me && m.uuid && m.uuid === state.me.uuid) { wrap.className += " self"; }
 
     var who = document.createElement("div");
     who.className = "who";
-    var name = document.createElement("b");
-    name.textContent = m.name || "未知";
-    who.appendChild(name);
+    who.appendChild(nameNode(m.name));
+    if (m.uuid && state.me && m.uuid === state.me.uuid) {
+      var meBadge = document.createElement("span");
+      meBadge.className = "badge me";
+      meBadge.textContent = "你";
+      who.appendChild(meBadge);
+    }
     if (m.kind === "web") {
       var b = document.createElement("span");
       b.className = "badge web";
@@ -192,88 +305,134 @@
     time.className = "time";
     time.textContent = fmtTime(m.ts);
     who.appendChild(time);
-
-    var text = document.createElement("div");
-    text.className = "text";
-    text.textContent = m.text;
+    var seqChip = document.createElement("span");
+    seqChip.className = "seq";
+    seqChip.textContent = "#" + m.seq;
+    who.appendChild(seqChip);
 
     var body = document.createElement("div");
     body.className = "body";
     body.appendChild(who);
+    if (m.replyTo > 0) { body.appendChild(quoteNode(m.replyTo, false)); }
+    var text = document.createElement("div");
+    text.className = "text";
     body.appendChild(text);
+
+    var act = document.createElement("button");
+    act.className = "act";
+    act.type = "button";
+    act.textContent = "↩";
+    act.title = "引用这条消息";
+    act.addEventListener("click", function () { startReply(m.seq); });
 
     wrap.appendChild(avatarFor(m));
     wrap.appendChild(body);
+    wrap.appendChild(act);
+
     messages.appendChild(wrap);
-    scrollBottom(animate);
-    while (messages.childElementCount > 1024) { messages.removeChild(messages.firstElementChild); }
+    var node = { el: wrap, body: body, textEl: text, who: who, name: m.name, textValue: m.text, deleted: false, replyTo: m.replyTo || 0 };
+    bySeq.set(m.seq, node);
+    paint(node, m);
+    return wrap;
   }
 
-  function setHint(text, isErr) {
-    hint.textContent = text;
-    hint.className = isErr ? "hint err" : "hint";
-  }
+  /** 把一条消息的状态画到已有节点上（新消息、撤回都走这里）。 */
+  function paint(node, m) {
+    node.name = m.name;
+    node.textValue = m.text;
+    node.deleted = !!m.deleted;
+    node.el.classList.toggle("recalled", !!m.deleted);
 
-  function applyMe(s) {
-    state.me = s.loggedIn ? { name: s.name, uuid: s.uuid } : null;
-    state.canSpeak = !!s.canSpeak;
-    state.avatarUrl = s.avatarUrl || "";
-    state.guestName = s.guestName || "访客";
-    var logged = !!state.me;
-    $("logout").hidden = !logged;
-    $("loginBtn").hidden = logged || state.mode !== "portal";
-    $("loginBtn").onclick = function () { location.href = state.loginUrl; };
-    input.disabled = !state.canSpeak;
-    sendBtn.disabled = !state.canSpeak;
-    input.placeholder = logged ? "输入消息，Enter 发送，Shift+Enter 换行"
-      : "以「" + state.guestName + "」身份发言，Enter 发送";
-    if (logged) {
-      $("whoLine").textContent = "已登录：" + state.me.name + (state.mode === "portal" ? "" : "（昵称）");
-      setHint("Enter 发送 · Shift+Enter 换行 · 网页发言只在网页里显示，不会进游戏", false);
-    } else if (state.canSpeak) {
-      $("whoLine").textContent = "未登录 · 以「" + state.guestName + "」身份发言";
-      setHint("未登录发言会显示为「" + state.guestName + "」且没有头像 · 登录后显示名称与头像", false);
+    node.textEl.textContent = "";
+    if (m.deleted) {
+      node.textEl.textContent = "该消息已被撤回";
     } else {
-      $("whoLine").textContent = "只读模式 · 聊天网页与门户共用账号";
-      setHint(state.mode === "portal" ? "只读模式：登录后才能发言" : "只读模式：填写昵称后才能发言", false);
+      renderText(m.text || "", node.textEl);
+    }
+
+    // 头部名字可能在第一次渲染时还是空的
+    var first = node.who.firstElementChild;
+    if (first && first.tagName === "B" && first.textContent !== (m.name || "未知")) {
+      node.who.replaceChild(nameNode(m.name), first);
+    }
+
+    // 别人引用过这条：把它们的小方块刷成最新状态
+    bySeq.forEach(function (other, seq) {
+      if (other.replyTo !== m.seq) { return; }
+      var q = other.body.querySelector(".quote");
+      if (!q) { return; }
+      other.body.replaceChild(quoteNode(m.seq, false), q);
+    });
+  }
+
+  function upsert(m) {
+    var node = bySeq.get(m.seq);
+    if (node) {
+      paint(node, m);
+      return false;
+    }
+    buildMessage(m);
+    return true;
+  }
+
+  function addIncoming(m) {
+    var isNew = !bySeq.has(m.seq);
+    // 只看「你现在是不是正盯着底部」：是就自动跟到底，不是就记未读、别抢滚动条
+    var stick = nearBottom();
+    upsert(m);
+    if (m.seq > state.since) { state.since = m.seq; }
+    state.latest = Math.max(state.latest, m.seq);
+    if (isNew) {
+      if (stick) { toBottom(); clearUnread(); } else { bumpUnread(); }
+    }
+    while (messages.childElementCount > 1100) {
+      var dead = messages.firstElementChild;
+      var deadSeq = null;
+      bySeq.forEach(function (n, seq) { if (n.el === dead) { deadSeq = seq; } });
+      if (deadSeq !== null) { bySeq.delete(deadSeq); }
+      messages.removeChild(dead);
     }
   }
 
-  function connectStream() {
-    if (state.es) { state.es.close(); }
-    if (typeof EventSource === "undefined") { startPolling(); return; }
-    var es = new EventSource(prefix + "api/stream?since=" + encodeURIComponent(state.since));
-    state.es = es;
-    es.onmessage = function (ev) {
-      try {
-        var m = JSON.parse(ev.data);
-        if (m.seq <= state.since) { return; }
-        state.since = m.seq;
-        addMessage(m, true);
-      } catch (e) { /* 忽略坏包 */ }
-    };
-    es.onerror = function () { if (!state.polling) { startPolling(); } };
+  function bumpUnread() {
+    state.unread++;
+    jump.textContent = "回到最新 (" + state.unread + ")";
+    jump.hidden = false;
   }
 
-  function startPolling() {
-    if (state.polling) { return; }
-    state.polling = setInterval(function () {
-      api("api/messages?since=" + encodeURIComponent(state.since)).then(function (j) {
-        j.items.forEach(function (m) { state.since = Math.max(state.since, m.seq); addMessage(m, true); });
-        state.latest = j.latest;
-      }).catch(function () {});
-    }, 3000);
+  function clearUnread() {
+    state.unread = 0;
+    jump.hidden = true;
   }
 
-  function refreshState() {
-    api("api/state").then(function (s) {
-      $("online").textContent = "在线 " + s.online;
-      $("dot").className = s.online > 0 ? "dot" : "dot off";
-      state.mode = s.mode;
-      state.loginUrl = s.loginUrl || "";
-      input.maxLength = s.maxLength || 256;
-      applyMe(s);
-    }).catch(function () {});
+  // ---------------- 引用与发送 ----------------
+
+  function startReply(seq) {
+    var node = bySeq.get(seq);
+    if (!node || node.deleted) { return; }
+    state.replyTo = seq;
+    state.replyName = node.name || "";
+    replyLabel.textContent = "";
+    var b = document.createElement("b");
+    b.textContent = "#" + seq + " " + state.replyName + "：";
+    replyLabel.appendChild(b);
+    var t = (node.textValue || "").slice(0, 50);
+    replyLabel.appendChild(document.createTextNode(t));
+    replybar.hidden = false;
+    input.focus();
+  }
+
+  function cancelReply() {
+    state.replyTo = 0;
+    state.replyName = "";
+    replybar.hidden = true;
+    replyLabel.textContent = "";
+  }
+
+  function updateCount() {
+    var max = state.maxLength || 256;
+    count.textContent = input.value.length + "/" + max;
+    count.className = "count" + (input.value.length >= max ? " warn" : "");
   }
 
   function send() {
@@ -282,8 +441,17 @@
     if (!text) { return; }
     state.loading = true;
     sendBtn.disabled = true;
-    api("api/send", { method: "POST", body: JSON.stringify({ text: text }) })
-      .then(function () { input.value = ""; autosize(); })
+    var payload = { text: text };
+    if (state.replyTo > 0) { payload.replyTo = state.replyTo; }
+    api("api/send", { method: "POST", body: JSON.stringify(payload) })
+      .then(function (j) {
+        input.value = "";
+        autosize();
+        updateCount();
+        cancelReply();
+        if (j && j.item) { addIncoming(j.item); }
+        setHint(state.me ? "已发送 · 网页发言只在网页里显示，不会进游戏" : "已发送 · 当前以「" + state.guestName + "」身份发言", false);
+      })
       .catch(function (e) { setHint(e.message, true); })
       .finally(function () { state.loading = false; sendBtn.disabled = !state.canSpeak; });
   }
@@ -293,57 +461,112 @@
     input.style.height = Math.min(130, input.scrollHeight) + "px";
   }
 
-  function login() {
-    var name = $("nick").value.trim();
-    $("loginErr").textContent = "";
-    if (!name) { $("loginErr").textContent = "请输入昵称"; return; }
-    $("nickBtn").disabled = true;
-    api("api/nick", { method: "POST", body: JSON.stringify({ name: name }) })
-      .then(function () { $("login").hidden = true; sessionStorage.removeItem("cc_chat_skip"); refreshState(); })
-      .catch(function (e) { $("loginErr").textContent = e.message; })
-      .finally(function () { $("nickBtn").disabled = false; });
+  // ---------------- 连接 ----------------
+
+  function applyMe(s) {
+    state.me = s.loggedIn ? { name: s.name, uuid: s.uuid } : null;
+    state.canSpeak = !!s.canSpeak;
+    state.avatarUrl = s.avatarUrl || "";
+    state.guestName = s.guestName || "访客";
+    state.maxLength = s.maxLength || 256;
+    var logged = !!state.me;
+    $("logout").hidden = !logged;
+    $("loginBtn").hidden = logged;
+    $("loginBtn").onclick = function () { location.href = s.loginUrl || "/login"; };
+    input.disabled = !state.canSpeak;
+    sendBtn.disabled = !state.canSpeak;
+    input.maxLength = state.maxLength;
+    input.placeholder = logged
+      ? "输入消息，Enter 发送，Shift+Enter 换行"
+      : "以「" + state.guestName + "」身份发言，Enter 发送";
+    updateCount();
+    if (logged) {
+      $("whoLine").textContent = "已登录：" + state.me.name;
+      setHint("Enter 发送 · Shift+Enter 换行 · 网页发言只在网页里显示，不会进游戏", false);
+    } else if (state.canSpeak) {
+      $("whoLine").textContent = "未登录 · 以「" + state.guestName + "」身份发言";
+      setHint("未登录发言会显示为「" + state.guestName + "」且没有头像 · 登录后显示名称与头像", false);
+    } else {
+      $("whoLine").textContent = "只读模式 · 聊天网页与门户共用账号";
+      setHint("只读模式：登录后才能发言", false);
+    }
   }
 
-  function logout() {
-    var url = state.mode === "portal" ? "/api/logout" : prefix + "api/logout";
-    fetch(url, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" })
+  function connectStream() {
+    if (state.es) { try { state.es.close(); } catch (e) {} }
+    if (typeof EventSource === "undefined") { startPolling(); return; }
+    var es = new EventSource(prefix + "api/stream?since=" + encodeURIComponent(state.since));
+    state.es = es;
+    es.onopen = function () {
+      offline.hidden = true;
+      state.online = true;
+      $("dot").className = "dot";
+    };
+    es.onmessage = function (ev) {
+      try {
+        var m = JSON.parse(ev.data);
+        addIncoming(m);
+      } catch (e) { /* 忽略坏包 */ }
+    };
+    es.onerror = function () {
+      state.online = false;
+      $("dot").className = "dot off";
+      offline.hidden = false;
+      if (!state.polling) { startPolling(); }
+    };
+  }
+
+  /** 断线兜底：轮询补拉，恢复后 EventSource 会自己重连。 */
+  function startPolling() {
+    if (state.polling) { return; }
+    state.polling = setInterval(function () {
+      api("api/messages?since=" + encodeURIComponent(state.since)).then(function (j) {
+        j.items.forEach(function (m) { addIncoming(m); });
+        state.latest = j.latest;
+      }).catch(function () {});
+    }, 3000);
+  }
+
+  function refreshState() {
+    api("api/state").then(function (s) {
+      $("online").textContent = "在线 " + s.online;
+      $("dot").className = s.online > 0 ? "dot" : "dot off";
+      applyMe(s);
+    }).catch(function () {});
+  }
+
+  // ---------------- 事件绑定 ----------------
+
+  sendBtn.addEventListener("click", send);
+  $("replyCancel").addEventListener("click", cancelReply);
+  jump.addEventListener("click", function () { toBottom(); clearUnread(); });
+  input.addEventListener("input", function () { autosize(); updateCount(); });
+  input.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !replybar.hidden) { e.preventDefault(); cancelReply(); return; }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+  messages.addEventListener("scroll", function () { if (nearBottom()) { clearUnread(); } });
+  window.addEventListener("focus", function () { if (nearBottom()) { clearUnread(); } });
+  $("logout").addEventListener("click", function () {
+    fetch("/api/logout", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" })
       .catch(function () {})
       .finally(function () { location.reload(); });
-  }
-
-  $("nickBtn").addEventListener("click", login);
-  $("nick").addEventListener("keydown", function (e) { if (e.key === "Enter") { login(); } });
-  $("later").addEventListener("click", function () {
-    sessionStorage.setItem("cc_chat_skip", "1");
-    $("login").hidden = true;
-  });
-  $("logout").addEventListener("click", logout);
-  sendBtn.addEventListener("click", send);
-  input.addEventListener("input", autosize);
-  input.addEventListener("keydown", function (e) {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
   });
 
   api("api/state").then(function (s) {
-    state.mode = s.mode;
-    state.loginUrl = s.loginUrl || "";
-    state.maxLength = s.maxLength || 256;
     $("online").textContent = "在线 " + s.online;
     $("dot").className = s.online > 0 ? "dot" : "dot off";
     applyMe(s);
-    if (!s.loggedIn && s.mode === "standalone" && sessionStorage.getItem("cc_chat_skip") !== "1") {
-      $("login").hidden = false;
-    }
-    state.since = 0;
     return api("api/messages?since=0");
   }).then(function (j) {
-    j.items.forEach(function (m) { addMessage(m, false); state.since = Math.max(state.since, m.seq); });
+    j.items.forEach(function (m) { upsert(m); state.since = Math.max(state.since, m.seq); });
     state.latest = j.latest;
-    scrollBottom(true);
+    toBottom();
     connectStream();
     setInterval(refreshState, 15000);
   }).catch(function (e) {
     $("whoLine").textContent = "无法连接聊天室：" + e.message;
+    setHint(e.message, true);
   });
 })();
 </script>

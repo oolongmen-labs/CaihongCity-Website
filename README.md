@@ -125,10 +125,25 @@ docker run --rm -p 3000:3000 \
 | `portal/maps.css` | 同上目录 `maps.css` | `config/caihongcity-portal/pages/maps.css`（管反代来的地图页，与上一份互不共用） |
 | `portal/hero.jpg` | 同上目录 `hero.jpg` | `config/caihongcity-portal/pages/hero.jpg` |
 | `portal/portal-api.js` | 同上目录 `portal-api.js` | 无落点，由门户（或本服务）以 `/portal-api.js` 提供 |
-| `chatroom/index.html` | `caihongcity-portal/src/main/resources/caihongcity_chatroom/web/index.html`（聊天室已并入门户模组） | 无落点：聊天室页面固定读 jar 内这一份 |
+| `chatroom/index.html` | 本仓库自有（模组端已删掉所有页面，只剩 `/chat/api/*`） | 无模组落点；`--chatroom-dir` 只用来放 `custom.css` |
 | `chatroom/custom.css` | 同上目录 `custom.css` | `config/caihongcity-chatroom/custom.css` |
 
 规则：两份 `custom.css` 不共用（`portal/custom.css` 只作用于 `cc-page-*` 的门户页，`chatroom/custom.css` 只作用于聊天室）。
+
+## 聊天室页面（`chatroom/index.html`）
+
+页面自己的交互都在这一份文件里，样式走 `chatroom/custom.css`：
+
+| 交互 | 怎么用 |
+| --- | --- |
+| 引用 | 悬停消息右侧的 **↩** → 输入框上方出现引用条（`#seq 名字：摘要`）→ 发送即带上 `replyTo`；`Esc` 或 × 取消。引用块点一下跳回原消息并高亮；原消息被撤回或已滚出历史时显示「该消息已被撤回」/「不在当前历史里」 |
+| @ 提到 | 正文里的 `@某人` 高亮；点消息头部的名字把 `@名字 ` 插到输入框 |
+| 撤回 | 管理员在控制台 `/caihong chat delete <seq>`，页面实时把那条换成虚线「该消息已被撤回」，引用它的消息同步变灰，回复按钮隐藏 |
+| 未读 | 滚上去看过往消息时新消息不抢滚动条，右下角出现「回到最新 (N)」，点一下回到底并清零 |
+| 断线 | SSE 断开时顶部出现红色横幅并把在线点变红，同时开 3 秒轮询兜底补拉；恢复后横幅自动消失并补齐这段时间的消息 |
+| 字数 | 输入区右下角 `已输入/上限`，到上限变黄；上限来自 `/api/state` 的 `maxLength` |
+
+所有正文、名字、引用摘要都用 `textContent` / `createTextNode` 渲染，不拼 HTML；`@` 高亮只把匹配片段切成 `span`，不会把消息当富文本执行。
 
 ## 改网页的约定
 
@@ -156,6 +171,8 @@ the APIs answer `503 backend_unreachable`; `/healthz` reports the backend state.
 `/api/*` and `/chat/api/*` answer `503 no_backend` ("没有配置登录功能") and the login page swaps its form for an
 explanatory card. With the backend configured but unreachable the code is `backend_unreachable` instead.
 
+The chatroom page carries the chat interactions itself: quoting (↩ on a message, `replyTo` on send, quote blocks that jump back and grey out when the target is recalled), `@name` highlighting, recall rendering, unread counter with a "jump to latest" pill, a disconnect banner with SSE reconnect plus polling fallback, and a character counter — all rendered via `textContent`.
+
 It is **not** a second backend: accounts, sessions and chat history stay in the mod (`caihongcity_portal`), which owns
 the single port 8890. Config via flags (`--port`, `--host`, `--backend`, `--portal-dir`, `--chatroom-dir`) or the
 matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env vars. Behind nginx, disable
@@ -164,6 +181,8 @@ matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env var
 MIT licensed. Default branch `main`, direct commits, no pull requests.
 
 ## 变更记录
+
+- 2026-12-27：**聊天室页面按主流聊天重做交互**（`chatroom/index.html` 基本重写，模组端只补接口）。新增引用（消息右侧 ↩、引用条 `#seq 名字：摘要`、引用块可点回原处并高亮、目标被撤回或不在历史里时降级显示）、`@某人` 高亮（点名字把 `@名字 ` 插进输入框）、撤回样式（虚线 + 「该消息已被撤回」，引用它的消息同步刷新）、未读计数与「回到最新 (N)」、断线横幅 + SSE 自动重连 + 3 秒轮询兜底、字数计数，全部 `textContent` 渲染。顺手删掉早就失效的「填昵称」独立模式弹窗、`api/nick` 与 `sessionStorage` 跳过逻辑，以及会与未读计数打架的 `scroll-behavior:smooth`（程序化 `scrollTop` 变动画后「自动跟随」和「不打扰」会互相顶掉）。实测（Chromium + CDP 真操作，测试服 8890 + 本服务 3142）：引用摘要取的是正文而不是节点、`replyTo:9999` 降级为普通消息、重复与限流两种原因分别命中、撤回后引用块同步、未读 1→2 且点击回底、杀进程后横幅出现且重启后自动恢复。
 
 - 2026-12-27：**三种部署形态明确化**。新增 `--backend off|none|false|disabled|no` 的「只有网页端」模式：页面照常发，`/api/*` 与 `/chat/api/*` 一律 `503 no_backend`「没有配置登录功能」，未命中的静态路径回 404 文本「网页端独立运行：… 需要模组端才有」，`/healthz` 回 200 + `backend: "none"`；反代时的「后端根本没在那儿」（ECONNREFUSED/ENOTFOUND 等）单独归为 `backend_unreachable`「登录服务没有启动」，不再和一般后端错误混在一起。登录页新增离线说明卡（标题按 `code` 切「没有配置登录功能」/「登录服务没有启动」，带缺什么、去哪儿装），大厅顶部同步显示同样的话并把模块区置空，登录/领码提交若回这几个 `code` 也会切卡。实测：`--backend off` 下 `/login`、`/lobby`、`/chat/`、`/hero.jpg` 200 而 `/api/state`、`POST /api/login` 503 `no_backend`、`/dynmap/` 404 文本；配后端但模组停着时 `503 backend_unreachable`；模组起来后同样四个页面 200、`/api/state` 200、`POST /api/pair` 401「登录码无效」、`POST /api/login` 401「账号或密码错误」、`/dynmap/` 200。
 
