@@ -55,6 +55,8 @@
   .badge{font-size:10.5px;padding:1px 6px;border-radius:999px;background:rgba(91,156,255,.14);color:#9cc0ff;border:1px solid rgba(91,156,255,.25)}
   .badge.web{background:rgba(139,108,255,.14);color:#c3b2ff;border-color:rgba(139,108,255,.28)}
   .badge.me{background:rgba(76,195,138,.14);color:#8fe0b8;border-color:rgba(76,195,138,.28)}
+  /* 在线 / 离线 / 游客：底色由服务端给（玩家=头像平均色，游客=IP 算出来的色），文字黑或白由亮度定 */
+  .badge.tag{background:#4A4E57;color:#fff;border-color:transparent;font-weight:600;letter-spacing:.3px}
   .time{font-size:11px;color:#6b7484}
   .seq{font-size:10.5px;color:#4d5666;opacity:0;transition:opacity .15s}
   .msg:hover .seq{opacity:1}
@@ -161,6 +163,7 @@
   var state = {
     me: null, since: 0, latest: 0, es: null, polling: null, maxLength: 256, loading: false,
     canSpeak: false, avatarUrl: "", guestName: "访客", replyTo: 0, replyName: "", unread: 0,
+    presence: {}, presenceKnown: false,
     online: false, names: Object.create(null), minSeq: 0, hasEarlier: false,
     loadingEarlier: false, cacheSaving: null
   };
@@ -253,6 +256,11 @@
     hint.appendChild(count);
   }
 
+  // 调试钩子：地址栏带 #debug 时把内部状态挂到 window 上（线上排查「在线/离线」不翻面时用）
+  if (location.hash === "#debug") {
+    window.__ccChat = { state: state, setPresence: setPresence, refreshTags: refreshTags, paintTag: paintTag };
+  }
+
   // ---------------- 渲染 ----------------
 
   function fallbackAvatar(m) {
@@ -289,6 +297,40 @@
       last = m.index + m[0].length;
     }
     if (last < text.length) { target.appendChild(document.createTextNode(text.slice(last))); }
+  }
+
+  /** 底色是 #RRGGBB 时，文字取黑还是白：按亮度（0.299R+0.587G+0.114B）跟 0x88 比。 */
+  function textOn(hex) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
+    if (!m) { return "#fff"; }
+    var v = parseInt(m[1], 16);
+    var luma = 0.299 * ((v >> 16) & 255) + 0.587 * ((v >> 8) & 255) + 0.114 * (v & 255);
+    return luma > 0x88 ? "#000" : "#fff";
+  }
+
+  /** 一条消息的标签：游客 / 在线 / 离线，底色就是它的身份色。 */
+  function paintTag(node) {
+    var el = node.tagEl;
+    if (!el) { return; }
+    var bg = node.tagColor || "#4A4E57";
+    var label = !node.uuid ? "游客" : (state.presence[node.uuid.toLowerCase()] ? "在线" : "离线");
+    el.textContent = label;
+    el.style.background = bg;
+    el.style.color = textOn(bg);
+    el.style.opacity = label === "离线" ? "0.75" : "1";
+  }
+
+  /** 在线名单变了：把所有节点的「在线 / 离线」翻一遍（游客标签不受影响）。 */
+  function refreshTags() {
+    bySeq.forEach(function (node) { paintTag(node); });
+  }
+
+  function setPresence(list) {
+    var map = {};
+    (list || []).forEach(function (u) { if (u) { map[String(u).toLowerCase()] = true; } });
+    state.presence = map;
+    state.presenceKnown = true;
+    refreshTags();
   }
 
   /** 头部里的名字：点一下把 @名字 插到输入框。 */
@@ -363,6 +405,10 @@
       b.textContent = "网页";
       who.appendChild(b);
     }
+    var tag = document.createElement("span");
+    tag.className = "badge tag";
+    tag.title = "在线状态 · 底色来自玩家头像平均值，游客来自来源 IP";
+    who.appendChild(tag);
     var time = document.createElement("span");
     time.className = "time";
     time.textContent = fmtTime(m.ts);
@@ -393,7 +439,8 @@
 
     wrap.setAttribute("data-seq", String(m.seq));
     insertNode(wrap, m.seq);
-    var node = { el: wrap, body: body, textEl: text, who: who, name: m.name, textValue: m.text, deleted: false, replyTo: m.replyTo || 0, cached: null };
+    var node = { el: wrap, body: body, textEl: text, who: who, name: m.name, textValue: m.text, deleted: false, replyTo: m.replyTo || 0, cached: null,
+      tagEl: tag, uuid: m.uuid || "", tagColor: m.tagColor || "" };
     bySeq.set(m.seq, node);
     trackRange(m.seq);
     paint(node, m);
@@ -405,6 +452,9 @@
     node.name = m.name;
     node.textValue = m.text;
     node.deleted = !!m.deleted;
+    node.uuid = m.uuid || "";
+    if (m.tagColor) { node.tagColor = m.tagColor; }
+    paintTag(node);
     node.el.classList.toggle("recalled", !!m.deleted);
 
     node.textEl.textContent = "";
@@ -433,7 +483,7 @@
       var snapshot = {
         seq: m.seq, id: m.id || "", ts: m.ts || 0, kind: m.kind || "chat",
         name: m.name || "", uuid: m.uuid || "", text: m.deleted ? "" : (m.text || ""),
-        deleted: !!m.deleted, replyTo: m.replyTo || 0
+        deleted: !!m.deleted, replyTo: m.replyTo || 0, tagColor: m.tagColor || node.tagColor || ""
       };
       node.cached = snapshot;
       cacheMap.set(m.seq, snapshot);
@@ -588,6 +638,7 @@
     state.me = s.loggedIn ? { name: s.name, uuid: s.uuid } : null;
     state.canSpeak = !!s.canSpeak;
     state.avatarUrl = s.avatarUrl || "";
+    setPresence(s.onlineUuids || []);
     state.guestName = s.guestName || "访客";
     state.maxLength = s.maxLength || 256;
     var logged = !!state.me;
@@ -632,6 +683,12 @@
         addIncoming(m);
       } catch (e) { /* 忽略坏包 */ }
     };
+    // 有人上线/下线：把标签在「在线 / 离线」之间翻面
+    es.addEventListener("presence", function (ev) {
+      try {
+        setPresence((JSON.parse(ev.data) || {}).onlineUuids || []);
+      } catch (e) { /* 忽略坏包 */ }
+    });
     es.onerror = function () {
       state.online = false;
       $("dot").className = "dot off";
@@ -648,6 +705,8 @@
         j.items.forEach(function (m) { addIncoming(m); });
         state.latest = j.latest;
       }).catch(function () {});
+      // 轮询兜底时顺手对一次在线名单（SSE 断着的时候收不到 presence）
+      api("api/state").then(function (s) { setPresence(s.onlineUuids || []); }).catch(function () {});
     }, 3000);
   }
 
@@ -655,6 +714,7 @@
     api("api/state").then(function (s) {
       $("online").textContent = "在线 " + s.online;
       $("dot").className = s.online > 0 ? "dot" : "dot off";
+      if (s.onlineUuids) { setPresence(s.onlineUuids); }
       applyMe(s);
     }).catch(function () {});
   }

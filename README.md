@@ -147,6 +147,7 @@ docker run --rm -p 3000:3000 \
 | 上滑看更早 | 滚到顶部出现「上滑加载更早的消息」（也可点它），一次往前取 60 条（`api/messages?before=<最小 seq>&limit=60`）插到顶部，并按 `scrollHeight` 差值补偿滚动位置——正在读的人不会被顶走。翻到头显示「已经是最早的消息了（服务端只留最近这些）」 |
 | 本地缓存 | 见过的消息按 `seq` 存进 `localStorage` 的 `cc-chat-cache-v1`（最多 2000 条）。服务端只留最近 `history_size` 条并会裁掉旧的，但**本地缓存不跟着删**；下次打开先画本地缓存，再并服务端最新一页，按 `seq` 有序插入、重复的只更新不重排，所以隔很久再登录顺序也不会乱 |
 | 游客发言 | 由模组端 `allow_guest_send` 决定：开着时未登录也能以「访客」身份发言（输入框提示「以「访客」身份发言」）；关着时输入框禁用、占位文字变「登录后才能发言」，顶部写「只读模式 · 服主关闭了访客发言」。看历史永远不需要登录 |
+| 在线 / 离线 / 游客 | 每条消息头部一个小标签：底色来自服务端给的 `tagColor`（玩家=头像像素平均色，游客=来源 IP 后三段 + `0x22`），文字黑或白按亮度 `0.299R+0.587G+0.114B` 与 `0x88` 比较。在线名单来自 `/api/state` 的 `onlineUuids` 与 SSE 的 `presence` 命名事件，人一上一下线标签就翻面；UI 上的「在线 / 离线」跟着这张名单走，不写死在消息里。地址栏加 `#debug` 会把 `state` / `setPresence` 挂到 `window.__ccChat` 便于排查 |
 | 发言去向 | 输入框下方的提示写明「发言会同步给游戏内在线玩家，但不写服务器控制台」——网页发言会进游戏里在线玩家的聊天框，只是日志里看不到 |
 
 所有正文、名字、引用摘要都用 `textContent` / `createTextNode` 渲染，不拼 HTML；`@` 高亮只把匹配片段切成 `span`，不会把消息当富文本执行。
@@ -179,6 +180,11 @@ explanatory card. With the backend configured but unreachable the code is `backe
 
 The chatroom page carries the chat interactions itself: quoting (↩ on a message, `replyTo` on send, quote blocks that jump back and grey out when the target is recalled), `@name` highlighting, recall rendering, unread counter with a "jump to latest" pill, a disconnect banner with SSE reconnect plus polling fallback, and a character counter — all rendered via `textContent`.
 
+Each message header carries a small status chip — `在线` / `离线` / `游客` — whose background is an identity colour
+supplied by the mod (`tagColor`: the average of the player's avatar pixels, or for guests the last three octets of
+their IPv4 plus `0x22`), with black or white text picked by brightness (`0.299R+0.587G+0.114B` vs `0x88`). Presence
+comes from `/api/state`'s `onlineUuids` plus the `presence` SSE event, so the chip flips as players join and leave.
+
 Chat history is paged from the top: reaching the top of the list (or clicking the sentinel) loads 60 older messages
 (`/chat/api/messages?before=<min seq>&limit=60`), inserts them in `seq` order and compensates the scroll offset so
 the reader stays put. Messages the browser has already seen are cached in `localStorage` (`cc-chat-cache-v1`, up to
@@ -195,6 +201,9 @@ matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env var
 MIT licensed. Default branch `main`, direct commits, no pull requests.
 
 ## 变更记录
+
+- 2026-12-27：**消息头部加「在线 / 离线 / 游客」身份色标签**。标签底色用服务端给的 `tagColor`（玩家=头像各像素平均色，游客=来源 IP 后三段各加 `0x22`），文字颜色按亮度 `0.299R+0.587G+0.114B` 与 `0x88` 比较取黑/白（`#EAEAEA` → 黑字，`#7F7F7F` → 白字）；离线标签压到 `opacity .75`。在线状态不写死在消息里：`applyMe` 与 `refreshState` 读 `/api/state` 的 `onlineUuids`，SSE 新增 `addEventListener('presence')`（轮询兜底时也顺带对一次名单），名单一变 `refreshTags()` 把所有节点重画。缓存快照带上 `tagColor`，离线重开页面标签颜色仍在。加了个 `#debug` 钩子（`window.__ccChat`）方便排查名单不翻面的问题。实测（Chromium + CDP）：5 条消息的 `background-color` / `color` 与预期逐一吻合；注入在线名单后 #286 变「在线」、清空后回「离线」。
+
 
 - 2026-12-27：**聊天页加上本地缓存与上滑分页**（配合模组端「记录只留最近 N 条、网页发言进在线玩家聊天框」的新口径）。新增顶部哨兵 `#earlier`：滚到顶或点它往前翻 60 条，插入后用 `scrollHeight` 差值补偿滚动位置，翻到头显示「已经是最早的消息了（服务端只留最近这些）」；`insertNode` 按 `data-seq` 有序插入，SSE 新消息、历史页、缓存三路合并后都严格升序、不重复。新增 `localStorage` 缓存 `cc-chat-cache-v1`（最多 2000 条，`cacheMap` 与 DOM 解耦，DOM 裁到 1100 条也不影响缓存），服务端裁掉的旧消息在本地仍在。文案改口径：发言「会同步给游戏内在线玩家，但不写服务器控制台」，游客开关关闭时输入框占位改「登录后才能发言」、顶部写「只读模式」。修掉 `loadEarlier` 里用 `anchorSeq` 覆盖 `minSeq` 的 bug——那会让每次「上滑」都问同一个 `before`，翻来翻去都是同一页（实测连翻三次停在 120 条不动）。实测（Chromium + CDP）：空缓存首屏 60 条 → 连翻两页 60→120→155（服务端最早 #130）全程升序无重复；把服务端 `history_size` 收到 30 条并灌 120 条后刷新页面，本地仍显示 155 条已见消息、顺序正确；游客开关两态文案与禁用状态正确。
 
