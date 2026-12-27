@@ -33,7 +33,10 @@ function arg(name, fallback) {
 
 const PORT = Number(arg('port', process.env.PORT || 3000));
 const HOST = arg('host', process.env.HOST || '0.0.0.0');
-const BACKEND = new URL(arg('backend', process.env.BACKEND_URL || 'http://127.0.0.1:8890'));
+// --backend off 表示「只有网页端」：页面照发，所有接口回「没有配置登录功能」
+const BACKEND_SPEC = arg('backend', process.env.BACKEND_URL || 'http://127.0.0.1:8890');
+const BACKEND_OFF = /^(off|none|false|disabled|no)$/i.test(String(BACKEND_SPEC).trim());
+const BACKEND = BACKEND_OFF ? null : new URL(BACKEND_SPEC);
 const PORTAL_DIR = path.resolve(arg('portal-dir', process.env.PORTAL_DIR || path.join(ROOT, 'portal')));
 const CHATROOM_DIR = path.resolve(arg('chatroom-dir', process.env.CHATROOM_DIR || path.join(ROOT, 'chatroom')));
 
@@ -149,6 +152,29 @@ function sendText(res, status, text) {
   res.end(body);
 }
 
+/* ------------------------------- 无后端 ----------------------------- */
+
+/** 只有网页端（或后端没起来）时统一的 JSON 应答：code 供页面判断，error 直接给玩家看。 */
+function noBackend(res, code, error, status = 503) {
+  const body = JSON.stringify({
+    ok: false,
+    code,
+    error,
+    hint: '网页端可以单独运行，但账号、会话、聊天记录都由模组端「彩虹市：网页接口」提供；'
+      + '装好模组并让它监听 127.0.0.1:8890（或用 --backend 指向它）后刷新即可。'
+  });
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+    'cache-control': 'no-store',
+    'x-caihong-backend': BACKEND ? 'unreachable' : 'none'
+  });
+  res.end(body);
+}
+
+/** conn 层错误里哪些属于「后端根本没在那儿」。 */
+const UNREACHABLE = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EHOSTUNREACH', 'ENETUNREACH', 'EAI_AGAIN', 'ECONNRESET']);
+
 /* -------------------------------- 反代 ------------------------------ */
 
 function proxy(req, res) {
@@ -192,18 +218,12 @@ function proxy(req, res) {
       res.destroy();
       return;
     }
-    const body = JSON.stringify({
-      ok: false,
-      error: 'backend_unreachable',
-      detail: `${err.code || err.message} @ ${BACKEND.origin}`,
-      hint: '门户模组没起来，或 BACKEND_URL 指错了；页面本身仍然可用。'
-    });
-    res.writeHead(503, {
-      'content-type': 'application/json; charset=utf-8',
-      'content-length': Buffer.byteLength(body),
-      'cache-control': 'no-store'
-    });
-    res.end(body);
+    console.error('反代失败', err.code || err.message, '@', BACKEND.origin);
+    if (UNREACHABLE.has(err.code)) {
+      // 配置了后端但没起来：玩家看到的是「登录服务没启动」，而不是一个裸 502
+      return noBackend(res, 'backend_unreachable', '登录服务没有启动（模组端「彩虹市：网页接口」未运行）');
+    }
+    return noBackend(res, 'backend_error', '登录服务暂时不可用：' + (err.code || err.message));
   });
 
   req.pipe(upstream);
@@ -245,10 +265,31 @@ const server = createServer(async (req, res) => {
 
   try {
     if (isApi(pathname)) {
+      if (!BACKEND) {
+        return noBackend(res, 'no_backend', '没有配置登录功能');
+      }
       return proxy(req, res);
     }
 
     if (pathname === '/healthz') {
+      if (!BACKEND) {
+        const body = JSON.stringify({
+          ok: false,
+          host: 'caihongcity-website',
+          port: PORT,
+          backend: 'none',
+          code: 'no_backend',
+          message: '没有配置登录功能（只有网页端）',
+          portalDir: PORTAL_DIR,
+          chatroomDir: CHATROOM_DIR
+        }, null, 2);
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'content-length': Buffer.byteLength(body),
+          'cache-control': 'no-store'
+        });
+        return res.end(body);
+      }
       const backend = await probeBackend();
       const body = JSON.stringify({
         ok: backend.ok,
@@ -280,6 +321,10 @@ const server = createServer(async (req, res) => {
 
     const route = ROUTES.get(pathname);
     if (!route) {
+      if (!BACKEND) {
+        // 只有网页端：页面之外的路径（地图反代、子页面）本来就不存在
+        return sendText(res, 404, `网页端独立运行：${pathname} 需要模组端「彩虹市：网页接口」才有`);
+      }
       // 页面与接口之外的路径一律交给后端：/dynmap/、/squaremap/、/mtr/ 这类反代页面、
       // 以及以后模块自己注册的子页面，都不需要在这里登记
       return proxy(req, res);
@@ -304,7 +349,9 @@ server.requestTimeout = 0; // 允许长连接（SSE 读流）
 server.listen(PORT, HOST, () => {
   console.log('彩虹市服务端官网已启动');
   console.log(`  监听：http://${HOST}:${PORT}`);
-  console.log(`  后端：${BACKEND.origin}（/api/* 与 /chat/api/* 反代到这里）`);
+  console.log(BACKEND
+    ? `  后端：${BACKEND.origin}（/api/* 与 /chat/api/* 反代到这里）`
+    : '  后端：未配置（只有网页端：页面照发，登录/聊天接口一律回「没有配置登录功能」）');
   console.log(`  页面：${PORTAL_DIR}`);
   console.log(`  聊天：${CHATROOM_DIR}`);
   console.log(`  健康：http://${HOST}:${PORT}/healthz`);

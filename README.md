@@ -24,7 +24,7 @@ npm start -- --backend http://10.0.0.5:8890
 | --- | --- | --- | --- |
 | `--port` | `PORT` | `3000` | 本服务监听端口 |
 | `--host` | `HOST` | `0.0.0.0` | 监听地址，只给本机用可设 `127.0.0.1` |
-| `--backend` | `BACKEND_URL` | `http://127.0.0.1:8890` | 门户模组地址；`/api/*`、`/chat/api/*` 全部转给它 |
+| `--backend` | `BACKEND_URL` | `http://127.0.0.1:8890` | 门户模组地址；`/api/*`、`/chat/api/*` 全部转给它。填 `off`/`none`/`false`/`disabled`/`no` 表示**只有网页端**（见下） |
 | `--portal-dir` | `PORTAL_DIR` | `./portal` | 门户页面与静态文件所在目录 |
 | `--chatroom-dir` | `CHATROOM_DIR` | `./chatroom` | 聊天室页面与样式所在目录 |
 
@@ -40,7 +40,17 @@ npm start -- --backend http://10.0.0.5:8890
  "portalDir": ".../portal", "chatroomDir": ".../chatroom"}
 ```
 
-后端没起来时返回 `503` 且 `ok: false`，但**页面照常能开**——这时接口回 `503 backend_unreachable`，页面显示「门户状态读取失败」，不会白屏。
+后端没起来时返回 `503` 且 `ok: false`，但**页面照常能开**——这时接口回 `503 backend_unreachable`，页面显示「登录服务没有启动」，不会白屏。
+
+## 三种部署形态
+
+| 形态 | 怎么起 | 页面 | 登录 / 聊天 |
+| --- | --- | --- | --- |
+| 只有网页端 | `npm start -- --backend off` | 大厅、登录、聊天室照常打开，样式与布局随便改 | 所有 `/api/*`、`/chat/api/*` 回 `503 no_backend`「**没有配置登录功能**」；登录页收起表单、改成一张说明卡；地图等需要模组的子页面回 404 文本「网页端独立运行：… 需要模组端才有」 |
+| 双端齐全（推荐） | 模组跑在 `8890` + `npm start` | 页面 + 全部功能 | 正常登录、发消息、看地图 |
+| 只装了模组 | 只起 Minecraft 服务端 | 无形（模组不出页面，`/`、`/login`、`/chat/` 404） | `/api/*`、`/chat/api/*` 正常；`/account code` 照样能发码，但没人能提交，**不报错也没有实际效果** |
+
+页面靠 `code` 字段区分这两种「没有登录能力」：`no_backend`（网页端没配后端）→「没有配置登录功能」；`backend_unreachable`（配了后端但模组没跑）→「登录服务没有启动」。两者都会带上 `hint` 说明缺哪一半。
 
 ## 路由表
 
@@ -142,6 +152,10 @@ The host serves `/`, `/lobby`, `/login`, `/verify`, `/chat/` and the static asse
 untouched, so the login session is shared between the host and the mod. When the mod is down, pages still load and
 the APIs answer `503 backend_unreachable`; `/healthz` reports the backend state.
 
+`--backend off` (also `none` / `false` / `disabled` / `no`) runs the **web-only** form: every page still loads, while
+`/api/*` and `/chat/api/*` answer `503 no_backend` ("没有配置登录功能") and the login page swaps its form for an
+explanatory card. With the backend configured but unreachable the code is `backend_unreachable` instead.
+
 It is **not** a second backend: accounts, sessions and chat history stay in the mod (`caihongcity_portal`), which owns
 the single port 8890. Config via flags (`--port`, `--host`, `--backend`, `--portal-dir`, `--chatroom-dir`) or the
 matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env vars. Behind nginx, disable
@@ -150,6 +164,8 @@ matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env var
 MIT licensed. Default branch `main`, direct commits, no pull requests.
 
 ## 变更记录
+
+- 2026-12-27：**三种部署形态明确化**。新增 `--backend off|none|false|disabled|no` 的「只有网页端」模式：页面照常发，`/api/*` 与 `/chat/api/*` 一律 `503 no_backend`「没有配置登录功能」，未命中的静态路径回 404 文本「网页端独立运行：… 需要模组端才有」，`/healthz` 回 200 + `backend: "none"`；反代时的「后端根本没在那儿」（ECONNREFUSED/ENOTFOUND 等）单独归为 `backend_unreachable`「登录服务没有启动」，不再和一般后端错误混在一起。登录页新增离线说明卡（标题按 `code` 切「没有配置登录功能」/「登录服务没有启动」，带缺什么、去哪儿装），大厅顶部同步显示同样的话并把模块区置空，登录/领码提交若回这几个 `code` 也会切卡。实测：`--backend off` 下 `/login`、`/lobby`、`/chat/`、`/hero.jpg` 200 而 `/api/state`、`POST /api/login` 503 `no_backend`、`/dynmap/` 404 文本；配后端但模组停着时 `503 backend_unreachable`；模组起来后同样四个页面 200、`/api/state` 200、`POST /api/pair` 401「登录码无效」、`POST /api/login` 401「账号或密码错误」、`/dynmap/` 200。
 
 - 2026-12-26：登录页加「用游戏内登录码」表单：`/api/state` 返回 `pairing.enabled` 时展开，填游戏内 `/account code` 领到的 8 位码 + 两次密码，提交 `POST /api/pair`；成功按 `mode` 提示「账号已创建」或「密码已重设」并进入 `next` / 大厅。原来那句「用 `/account create` 去浏览器验证」的提示改成「用 `/account code` 领码」。
 

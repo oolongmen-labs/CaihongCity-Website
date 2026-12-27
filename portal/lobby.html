@@ -79,6 +79,7 @@
 <main>
   <section class="card" id="userCard">
     <div class="row"><strong id="greeting">你好，访客</strong><span class="badge" id="userState">未登录</span></div>
+    <div class="hint" id="offlineHint" hidden></div>
     <div class="row" style="margin-top:16px">
       <a class="btn" id="loginBtn" href="/login">前往登录</a>
       <button class="btn ghost" id="logoutBtn" hidden>退出登录</button>
@@ -111,7 +112,16 @@
   try { state = el ? JSON.parse(el.textContent) : null; } catch (e) { state = null; }
   if (!state) state = await fetch('/api/state', {cache:'no-store'}).then(r => r.json()).catch(() => null);
   if (!state || !state.ok) {
-    $('greeting').textContent = '门户状态读取失败';
+    // 只有网页端 / 后端没起来：页面照常打开，只是没有登录能力
+    const title = state && state.code === 'backend_unreachable' ? '登录服务没有启动' : '没有配置登录功能';
+    $('greeting').textContent = title;
+    $('userState').textContent = '仅页面';
+    $('loginBtn').hidden = true;
+    const hint = $('offlineHint');
+    hint.hidden = false;
+    hint.textContent = (state && state.hint)
+      || '网页端可以单独运行；账号、会话与聊天记录由模组端「彩虹市：网页接口」提供，装好并启动后刷新即可。';
+    $('modules').innerHTML = '<div class="empty">还没有可用的模块（需要模组端「彩虹市：网页接口」）。</div>';
     return;
   }
   if (state.loggedIn) {

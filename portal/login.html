@@ -79,6 +79,13 @@
     <div class="hint"><a id="backLink" href="/lobby">返回大厅</a></div>
   </section>
 
+  <section class="card" id="offlineCard" hidden>
+    <div class="row"><strong id="offlineTitle">没有配置登录功能</strong><span class="badge">仅页面</span></div>
+    <div class="hint" id="offlineHint"></div>
+    <div class="hint">网页端可以单独运行（看页面、看样式），但账号、会话与聊天记录都由模组端「彩虹市：网页接口」提供。</div>
+    <div class="hint"><a href="/lobby">返回大厅</a></div>
+  </section>
+
   <section class="card" id="loginCard" hidden>
     <div class="row"><strong>登录网页账户</strong><span class="badge" id="providerBadge">身份验证</span></div>
     <form id="loginForm">
@@ -119,10 +126,19 @@
   let state = null;
   try { state = el ? JSON.parse(el.textContent) : null; } catch (e) { state = null; }
   if (!state) state = await fetch('/api/state', {cache:'no-store'}).then(r => r.json()).catch(() => null);
+  // 只有网页端（没装模组）或后端没起来：明确告诉玩家，并把表单收起来
+  function showOffline(state) {
+    const unreachable = state && state.code === 'backend_unreachable';
+    $('offlineTitle').textContent = unreachable ? '登录服务没有启动' : '没有配置登录功能';
+    $('offlineHint').textContent = (state && state.error) || '没有配置登录功能';
+    $('offlineHint').style.fontWeight = '600';
+    $('loginCard').hidden = true;
+    $('offlineCard').hidden = false;
+  }
+  const offlineCodes = new Set(['no_backend', 'backend_unreachable', 'backend_error']);
+
   if (!state || !state.ok) {
-    $('loginCard').hidden = false;
-    $('loginMsg').textContent = '门户状态读取失败';
-    $('loginMsg').className = 'msg bad';
+    showOffline(state);
     return;
   }
 
@@ -160,6 +176,7 @@
         body: JSON.stringify({name: $('name').value.trim(), password: $('password').value})
       });
       const data = await res.json();
+      if (offlineCodes.has(data.code)) { showOffline(data); return; }
       if (!res.ok || !data.ok) throw new Error(data.error || '登录失败');
       location.href = target || '/lobby';
     } catch (err) {
@@ -188,6 +205,7 @@
         body: JSON.stringify({code, password: pass})
       });
       const data = await res.json();
+      if (offlineCodes.has(data.code)) { showOffline(data); return; }
       if (!res.ok || !data.ok) throw new Error(data.error || '提交失败');
       msg.className = 'msg';
       msg.textContent = (data.mode === 'reset' ? '密码已重设，正在进入…' : '账号已创建，正在进入…');
