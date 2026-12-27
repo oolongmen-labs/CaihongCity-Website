@@ -166,13 +166,22 @@
   try { state = el ? JSON.parse(el.textContent) : null; } catch (e) { state = null; }
   if (!state) state = await fetch('/api/state', {cache:'no-store'}).then(r => r.json()).catch(() => null);
   // 只有网页端（没装模组）或后端没起来：明确告诉玩家，并把表单收起来
-  function showOffline(state) {
+  function showOffline(state, popup) {
     const unreachable = state && state.code === 'backend_unreachable';
-    $('offlineTitle').textContent = unreachable ? '登录服务没有启动' : '没有配置登录功能';
-    $('offlineHint').textContent = (state && state.error) || '没有配置登录功能';
+    $('offlineTitle').textContent = unreachable ? '登录服务没有启动' : '服务器未配置游戏接口';
+    $('offlineHint').textContent = unreachable
+      ? '服务器未配置游戏接口，请联系服务器管理员解决（网页端在，但模组端「彩虹市：网页接口」没运行）'
+      : '服务器未配置游戏接口，请联系服务器管理员解决';
     $('offlineHint').style.fontWeight = '600';
-    $('loginCard').hidden = true;
+    // 表单留着：玩家还能试着登录，按下去就弹窗说清楚为什么不行
+    $('loginCard').hidden = false;
     $('offlineCard').hidden = false;
+    $('loginMsg').textContent = '服务器未配置游戏接口，请联系服务器管理员解决';
+    $('loginMsg').className = 'msg bad';
+    // 人已经点了「登录」才弹窗；只是打开页面时不打断他
+    if (popup && window.ccUI) {
+      window.ccUI.alert('服务器未配置游戏接口，请联系服务器管理员解决');
+    }
   }
   const offlineCodes = new Set(['no_backend', 'backend_unreachable', 'backend_error']);
 
@@ -215,6 +224,15 @@
 
   if (!state || !state.ok) {
     showOffline(state);
+    // 后端不在，四个表单提交必然失败；但玩家按下按钮时必须看到原因，而不是页面一刷新什么都没发生
+    ['loginForm', 'pairForm', 'recoverForm', 'resetForm'].forEach((id) => {
+      const form = $(id);
+      if (!form) return;
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (window.ccUI) { window.ccUI.alert('服务器未配置游戏接口，请联系服务器管理员解决'); }
+      });
+    });
     return;
   }
 
@@ -252,7 +270,7 @@
         body: JSON.stringify({name: $('name').value.trim(), password: $('password').value})
       });
       const data = await res.json();
-      if (offlineCodes.has(data.code)) { showOffline(data); return; }
+      if (offlineCodes.has(data.code)) { showOffline(data, true); return; }
       if (!res.ok || !data.ok) throw new Error(data.error || '登录失败');
       location.href = target || '/lobby';
     } catch (err) {
@@ -281,7 +299,7 @@
         body: JSON.stringify({code, password: pass})
       });
       const data = await res.json();
-      if (offlineCodes.has(data.code)) { showOffline(data); return; }
+      if (offlineCodes.has(data.code)) { showOffline(data, true); return; }
       if (!res.ok || !data.ok) throw new Error(data.error || '提交失败');
       msg.className = 'msg';
       msg.textContent = (data.mode === 'reset' ? '密码已重设' : '账号已创建');
@@ -305,7 +323,7 @@
         body: JSON.stringify(payload)
       });
       const data = await res.json();
-      if (offlineCodes.has(data.code)) { showOffline(data); return; }
+      if (offlineCodes.has(data.code)) { showOffline(data, true); return; }
       if (!res.ok || !data.ok) throw new Error(data.error || '提交失败');
       msg.textContent = '密码已重设';
       showRecovery(data.recoveryCode, () => { location.href = target || '/lobby'; });

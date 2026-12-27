@@ -27,6 +27,7 @@ npm start -- --backend http://10.0.0.5:8890
 | `--backend` | `BACKEND_URL` | `http://127.0.0.1:8890` | 门户模组地址；`/api/*`、`/chat/api/*` 全部转给它。填 `off`/`none`/`false`/`disabled`/`no` 表示**只有网页端**（见下） |
 | `--portal-dir` | `PORTAL_DIR` | `./portal` | 门户页面与静态文件所在目录 |
 | `--chatroom-dir` | `CHATROOM_DIR` | `./chatroom` | 聊天室页面与样式所在目录 |
+| `--guest-send` | `GUEST_SEND` | `off` | **仅「只有网页端」时有用**：声称「允许访客发言」。网页这时问不到模组的 `allow_guest_send`，只能由服主自己声明，聊天页据此在两句提示之间切换 |
 
 `npm run dev` 用 `node --watch` 起，改完文件自动重启（页面本身每次请求重读，无需重启）。
 
@@ -46,7 +47,7 @@ npm start -- --backend http://10.0.0.5:8890
 
 | 形态 | 怎么起 | 页面 | 登录 / 聊天 |
 | --- | --- | --- | --- |
-| 只有网页端 | `npm start -- --backend off` | 大厅、登录、聊天室照常打开，样式与布局随便改 | 所有 `/api/*`、`/chat/api/*` 回 `503 no_backend`「**没有配置登录功能**」；登录页收起表单、改成一张说明卡；地图等需要模组的子页面回 404 文本「网页端独立运行：… 需要模组端才有」 |
+| 只有网页端 | `npm start -- --backend off` | 大厅、登录、聊天室照常打开，样式与布局随便改 | 所有 `/api/*`、`/chat/api/*` 回 `503 no_backend`「**没有配置登录功能**」；登录页留着一张说明卡，**按下登录会弹「服务器未配置游戏接口，请联系服务器管理员解决」**；聊天页顶部按 `--guest-send` 写「只能以访客身份发言」或「无法发言，只能查看历史信息」；地图等需要模组的子页面回 404 文本「网页端独立运行：… 需要模组端才有」 |
 | 双端齐全（推荐） | 模组跑在 `8890` + `npm start` | 页面 + 全部功能 | 正常登录、发消息、看地图 |
 | 只装了模组 | 只起 Minecraft 服务端 | 无形（模组不出页面，`/`、`/login`、`/chat/` 404） | `/api/*`、`/chat/api/*` 正常；`/account code` 照样能发码，但没人能提交，**不报错也没有实际效果** |
 
@@ -178,6 +179,16 @@ the APIs answer `503 backend_unreachable`; `/healthz` reports the backend state.
 `/api/*` and `/chat/api/*` answer `503 no_backend` ("没有配置登录功能") and the login page swaps its form for an
 explanatory card. With the backend configured but unreachable the code is `backend_unreachable` instead.
 
+Every page ships `ui/cc-ui.js`: a self-made modal (`ccUI.alert` / `ccUI.confirm`, keyboard accessible, click-outside
+to cancel) and a self-made dropdown that keeps the native `<select>` as the data source underneath. Native `alert`,
+`confirm` and `<select>` popups are not used anywhere in the CaihongCity pages — new pages must follow the same rule.
+Its palette follows the theme the page declares (`data-cc-theme="light"` / `data-theme`), never the page's body text
+colour, so a dark page cannot end up with grey-on-dark dialogs.
+
+When only the web side is running, the API answers `503` with `guestSend` taken from `--guest-send` (the web host
+cannot know the mod's `allow_guest_send`), so the chat page can say either "you may only speak as a guest" or
+"you cannot speak, history only". Pressing log in in that state pops "服务器未配置游戏接口，请联系服务器管理员解决".
+
 The chatroom page carries the chat interactions itself: quoting (↩ on a message, `replyTo` on send, quote blocks that jump back and grey out when the target is recalled), `@name` highlighting, recall rendering, unread counter with a "jump to latest" pill, a disconnect banner with SSE reconnect plus polling fallback, and a character counter — all rendered via `textContent`.
 
 Each message header carries a small status chip — `在线` / `离线` / `游客` — whose background is an identity colour
@@ -201,6 +212,8 @@ matching `PORT` / `HOST` / `BACKEND_URL` / `PORTAL_DIR` / `CHATROOM_DIR` env var
 MIT licensed. Default branch `main`, direct commits, no pull requests.
 
 ## 变更记录
+
+- 2026-12-27：**只有网页端时的三条提示语 + 全站禁原生 alert / confirm / 下拉**。`server.mjs` 新增 `--guest-send on|off`（默认 `off`）与 `503` 体里的 `guestSend` 字段——纯网页端问不到模组的 `allow_guest_send`，只能由服主自己声明；新增静态路由 `/assets/cc-ui.js`，并给 `/`、`/lobby`、`/login`、`/verify`、`/sessions`、`/chat/` 注入这份组件。新增 `ui/cc-ui.js`：自制弹窗（`ccUI.alert` / `ccUI.confirm`，Promise、Escape/Enter/Tab、点遮罩取消）与自制下拉（原生 `select` 留在 DOM 里当数据源、叠在按钮下面，按钮宽度照它的自然宽度画，选项在展开时重读，选中写回 `.value` 并派发 `input`+`change`，`MutationObserver` 接住动态插入）。配色只认页面自己声明的主题（`data-cc-theme="light"` / `data-theme`），不继承正文色变量——否则深色页会借到浅色正文色、文字发灰。`login.html`：`no_backend` / `backend_unreachable` 时不再收起表单（收起就没法「试着登录」），四个表单提交一律 `preventDefault` 后弹「服务器未配置游戏接口，请联系服务器管理员解决」，卡片里同步写同一句。`chatroom/index.html`：`api()` 把 `code` 挂到 `Error.data` 上，命中 `no_backend` / `backend_unreachable` 走 `offlineChat()`——按 `guestSend` 显示「服务器未配置游戏接口，您只能通过访客身份发言」或「…您无法发言，只能查看历史信息」，输入框与发送键禁用、登录/退出按钮隐藏、字数计数隐藏。实测（Chromium + CDP，两个纯网页端实例 3143 `--guest-send on` / 3144 `off`）：登录页点「登录」弹出深色自制弹窗且文案逐字一致；3143 聊天页顶部「只有网页端 · 访客可发言」+ 那句访客文案，3144 为「只读」+ 无法发言文案，两态输入框都是 `disabled`。
 
 - 2026-12-27：**消息头部加「在线 / 离线 / 游客」身份色标签**。标签底色用服务端给的 `tagColor`（玩家=头像各像素平均色，游客=来源 IP 后三段各加 `0x22`），文字颜色按亮度 `0.299R+0.587G+0.114B` 与 `0x88` 比较取黑/白（`#EAEAEA` → 黑字，`#7F7F7F` → 白字）；离线标签压到 `opacity .75`。在线状态不写死在消息里：`applyMe` 与 `refreshState` 读 `/api/state` 的 `onlineUuids`，SSE 新增 `addEventListener('presence')`（轮询兜底时也顺带对一次名单），名单一变 `refreshTags()` 把所有节点重画。缓存快照带上 `tagColor`，离线重开页面标签颜色仍在。加了个 `#debug` 钩子（`window.__ccChat`）方便排查名单不翻面的问题。实测（Chromium + CDP）：5 条消息的 `background-color` / `color` 与预期逐一吻合；注入在线名单后 #286 变「在线」、清空后回「离线」。
 

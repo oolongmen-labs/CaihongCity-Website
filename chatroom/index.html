@@ -184,7 +184,13 @@
     return fetch(prefix + path, Object.assign({ credentials: "same-origin", headers: { "Content-Type": "application/json" } }, opts || {}))
       .then(function (r) {
         return r.json().then(function (j) {
-          if (!r.ok || j.ok === false) { throw new Error(j.error || ("HTTP " + r.status)); }
+          if (!r.ok || j.ok === false) {
+            var err = new Error(j.error || ("HTTP " + r.status));
+            // 把 code / guestSend 带上：只有网页端时页面要靠它说清「为什么不能发」
+            err.data = j;
+            err.status = r.status;
+            throw err;
+          }
           return j;
         });
       });
@@ -741,6 +747,31 @@
       .finally(function () { location.reload(); });
   });
 
+  /**
+   * 只有网页端（没装模组，或模组没起来）：聊天室页面照开，但没有任何地方能存消息。
+   *
+   * 提示文案分两种，取决于服主在网页端启动参数里声明的 --guest-send：
+   * 开着说「只能以访客身份发言」，关着说「无法发言，只能查看历史」。
+   */
+  function offlineChat(data) {
+    var guest = !!data.guestSend;
+    var text = guest
+      ? "服务器未配置游戏接口，您只能通过访客身份发言"
+      : "服务器未配置游戏接口，您无法发言，只能查看历史信息";
+    $("whoLine").textContent = guest ? "只有网页端 · 访客可发言" : "只有网页端 · 只读";
+    $("loginBtn").hidden = true;
+    $("logout").hidden = true;
+    input.disabled = true;
+    sendBtn.disabled = true;
+    input.placeholder = guest ? "服务器未配置游戏接口" : "服务器未配置游戏接口，无法发言";
+    hint.textContent = text;
+    hint.className = "hint err";
+    count.hidden = true;
+    offline.hidden = true;
+    $("dot").className = "dot off";
+    $("online").textContent = "在线 0";
+  }
+
   // 先画本机缓存：断网 / 服务端裁掉老消息时也能立刻看到自己见过的内容
   readCache().forEach(function (m) {
     cacheMap.set(m.seq, m);
@@ -767,6 +798,11 @@
     connectStream();
     setInterval(refreshState, 15000);
   }).catch(function (e) {
+    var data = e && e.data;
+    if (data && (data.code === "no_backend" || data.code === "backend_unreachable")) {
+      offlineChat(data);
+      return;
+    }
     $("whoLine").textContent = "无法连接聊天室：" + e.message;
     setHint(e.message, true);
   });

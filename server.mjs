@@ -39,6 +39,10 @@ const BACKEND_OFF = /^(off|none|false|disabled|no)$/i.test(String(BACKEND_SPEC).
 const BACKEND = BACKEND_OFF ? null : new URL(BACKEND_SPEC);
 const PORTAL_DIR = path.resolve(arg('portal-dir', process.env.PORTAL_DIR || path.join(ROOT, 'portal')));
 const CHATROOM_DIR = path.resolve(arg('chatroom-dir', process.env.CHATROOM_DIR || path.join(ROOT, 'chatroom')));
+// 只有网页端时「访客能不能发言」没法问模组，只能由服主在启动参数里声明：
+// 开着时聊天页提示「只能以访客身份发言」，关着时提示「无法发言、只能看历史」
+const OFFLINE_GUEST_SEND = /^(on|true|yes|1)$/i.test(String(arg('guest-send', process.env.GUEST_SEND || 'off')).trim());
+const UI_DIR = path.join(ROOT, 'ui');
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -58,18 +62,19 @@ const TYPES = {
 
 // inject: 需要往 </head> 里插样式表链接（门户页插 /custom.css，聊天页插 /chat/custom.css）
 const ROUTES = new Map([
-  ['/', {dir: 'portal', file: 'lobby.html', inject: 'portal'}],
-  ['/lobby', {dir: 'portal', file: 'lobby.html', inject: 'portal'}],
-  ['/login', {dir: 'portal', file: 'login.html', inject: 'portal'}],
-  ['/verify', {dir: 'portal', file: 'verify.html', inject: 'portal'}],
-  ['/sessions', {dir: 'portal', file: 'sessions.html', inject: 'portal'}],
+  ['/', {dir: 'portal', file: 'lobby.html', inject: 'portal', ui: true}],
+  ['/lobby', {dir: 'portal', file: 'lobby.html', inject: 'portal', ui: true}],
+  ['/login', {dir: 'portal', file: 'login.html', inject: 'portal', ui: true}],
+  ['/verify', {dir: 'portal', file: 'verify.html', inject: 'portal', ui: true}],
+  ['/sessions', {dir: 'portal', file: 'sessions.html', inject: 'portal', ui: true}],
   ['/hero.jpg', {dir: 'portal', file: 'hero.jpg'}],
   ['/portal-api.js', {dir: 'portal', file: 'portal-api.js'}],
   ['/custom.css', {dir: 'portal', file: 'custom.css'}],
   ['/maps.css', {dir: 'portal', file: 'maps.css'}],
-  ['/chat/', {dir: 'chatroom', file: 'index.html', inject: 'chat'}],
-  ['/chat/index.html', {dir: 'chatroom', file: 'index.html', inject: 'chat'}],
-  ['/chat/custom.css', {dir: 'chatroom', file: 'custom.css'}]
+  ['/chat/', {dir: 'chatroom', file: 'index.html', inject: 'chat', ui: true}],
+  ['/chat/index.html', {dir: 'chatroom', file: 'index.html', inject: 'chat', ui: true}],
+  ['/chat/custom.css', {dir: 'chatroom', file: 'custom.css'}],
+  ['/assets/cc-ui.js', {dir: 'ui', file: 'cc-ui.js'}]
 ]);
 
 const INJECT = {
@@ -77,11 +82,17 @@ const INJECT = {
   chat: '<link rel="stylesheet" href="/chat/custom.css">'
 };
 
+// 这些页面用得上自制弹窗：登录页（没配后端时弹窗说明）、聊天页（同上 + 访客发言提示）
+const UI_SCRIPT = '<script src="/assets/cc-ui.js"></script>';
+
 const isApi = (p) => p === '/api' || p.startsWith('/api/') || p === '/chat/api' || p.startsWith('/chat/api/');
 
 /* ------------------------------ 静态文件 ----------------------------- */
 
 function dirOf(name) {
+  if (name === 'ui') {
+    return UI_DIR;
+  }
   return name === 'portal' ? PORTAL_DIR : CHATROOM_DIR;
 }
 
@@ -125,6 +136,11 @@ async function sendStatic(req, res, route) {
     let html = await readAll(file);
     const link = INJECT[route.inject];
     html = html.includes('</head>') ? html.replace('</head>', `  ${link}\n</head>`) : link + html;
+    if (route.ui) {
+      html = html.includes('</body>')
+        ? html.replace('</body>', `  ${UI_SCRIPT}\n</body>`)
+        : html + UI_SCRIPT;
+    }
     headers['content-length'] = Buffer.byteLength(html);
     res.writeHead(200, headers);
     return req.method === 'HEAD' ? res.end() : res.end(html);
@@ -161,6 +177,8 @@ function noBackend(res, code, error, status = 503) {
     ok: false,
     code,
     error,
+    // 只有网页端时，聊天页按它决定提示哪种「不能发」的文案
+    guestSend: OFFLINE_GUEST_SEND,
     hint: '网页端可以单独运行，但账号、会话、聊天记录都由模组端「彩虹市：网页接口」提供；'
       + '装好模组并让它监听 127.0.0.1:8890（或用 --backend 指向它）后刷新即可。'
   });
